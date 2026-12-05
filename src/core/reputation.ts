@@ -4,6 +4,12 @@ import type { StrategistRole } from './schemas';
 export type StrategistScores = Record<StrategistRole, number>;
 export type StrategistWeights = Record<StrategistRole, number>;
 
+export const DEFAULT_STRATEGIST_SCORES: StrategistScores = {
+  macro: 100,
+  event: 100,
+  orderbook: 100,
+};
+
 const ROLES: readonly StrategistRole[] = ['macro', 'event', 'orderbook'];
 
 /**
