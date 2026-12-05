@@ -729,13 +729,29 @@ export async function submitCycleReputationFeedback(input: {
     proposals: input.proposals,
   });
 
-  const receipts: Erc8004FeedbackReceipt[] = [];
+  const validAssessments = assessments
+    .map((assessment) => {
+      const agentId = before.agentIds[assessment.role];
+      return agentId ? { assessment, agentId } : null;
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  // Submit sequentially so Hedera EVM nonces from the Evaluator account never collide
-  for (const assessment of assessments) {
-    const agentId = before.agentIds[assessment.role];
-    if (!agentId) continue;
+  // Assign explicit sequential nonces from the Evaluator account so all 3 transactions
+  // can be submitted and confirmed in parallel without nonce collisions (~3x faster on Vercel).
+  const baseNonce = await publicClient.getTransactionCount({
+    address: evaluatorWallet.account.address,
+    blockTag: 'pending',
+  });
 
+  const submitted: Array<{
+    assessment: (typeof validAssessments)[number]['assessment'];
+    agentId: string;
+    feedbackHash: Hex;
+    txHash: Hex;
+  }> = [];
+
+  for (let i = 0; i < validAssessments.length; i++) {
+    const { assessment, agentId } = validAssessments[i];
     const feedbackHash = keccak256(
       toHex(
         JSON.stringify({
@@ -755,6 +771,7 @@ export async function submitCycleReputationFeedback(input: {
       address: reputationRegistry,
       abi: ERC8004_REPUTATION_ABI,
       functionName: 'giveFeedback',
+      nonce: baseNonce + i,
       args: [
         BigInt(agentId),
         BigInt(assessment.value),
@@ -767,28 +784,33 @@ export async function submitCycleReputationFeedback(input: {
       ],
     });
 
-    const txReceipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
-    if (txReceipt.status !== 'success') {
-      throw new Error(
-        `ERC-8004 giveFeedback reverted for ${assessment.role} (agentId=${agentId}, tx=${txHash})`
-      );
-    }
-
-    receipts.push(
-      Erc8004FeedbackReceiptSchema.parse({
-        role: assessment.role,
-        agentId,
-        value: assessment.value,
-        tag1: assessment.tag1,
-        tag2: assessment.tag2,
-        reason: assessment.reason,
-        feedbackUri: hcsAnchorUri,
-        feedbackHash,
-        txHash,
-        hashscanTxUrl: buildHashScanTxUrl(txHash),
-      })
-    );
+    submitted.push({ assessment, agentId, feedbackHash, txHash });
   }
+
+  const confirmedReceipts = await Promise.all(
+    submitted.map(async (item) => {
+      const txReceipt = await publicClient.waitForTransactionReceipt({ hash: item.txHash });
+      if (txReceipt.status !== 'success') {
+        throw new Error(
+          `ERC-8004 giveFeedback reverted for ${item.assessment.role} (agentId=${item.agentId}, tx=${item.txHash})`
+        );
+      }
+      return Erc8004FeedbackReceiptSchema.parse({
+        role: item.assessment.role,
+        agentId: item.agentId,
+        value: item.assessment.value,
+        tag1: item.assessment.tag1,
+        tag2: item.assessment.tag2,
+        reason: item.assessment.reason,
+        feedbackUri: hcsAnchorUri,
+        feedbackHash: item.feedbackHash,
+        txHash: item.txHash,
+        hashscanTxUrl: buildHashScanTxUrl(item.txHash),
+      });
+    })
+  );
+
+  const receipts: Erc8004FeedbackReceipt[] = confirmedReceipts;
 
   const after = await readLiveStrategistReputation(parentDomain);
 

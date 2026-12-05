@@ -180,10 +180,68 @@ export async function fetchSaucerSwapV3Perception(
 }
 
 /**
- * Fetches 24 hourly HBAR/USDT closes for deterministic realized volatility (sigma_realized).
- * Falls back to a conservative synthetic baseline around the live HBAR price if klines API is unreachable.
+ * Downsamples a high-frequency price array (e.g., CoinGecko's ~288 five-minute points
+ * over 24h) evenly across the full window to `targetCount` points so realized volatility
+ * reflects the full 24h span rather than just the final 2 hours.
+ */
+function downsampleEvenly(values: readonly number[], targetCount = 24): number[] {
+  if (values.length <= targetCount) return [...values];
+  const out: number[] = [];
+  const step = (values.length - 1) / (targetCount - 1);
+  for (let i = 0; i < targetCount; i++) {
+    out.push(values[Math.round(i * step)]);
+  }
+  return out;
+}
+
+/**
+ * Fetches 24 hourly HBAR/USD closes for deterministic realized volatility (sigma_realized).
+ * Prioritizes US/global serverless-friendly 1h candle venues (Kraken OHLC -> Coinbase -> Binance ->
+ * evenly downsampled CoinGecko 24h) so Vercel US deployments never suffer geo-block volatility distortion.
  */
 export async function fetchHbarPriceHistory(referenceHbarPrice: number): Promise<number[]> {
+  // 1. Kraken Public OHLC (US/global friendly, keyless, true 60-minute candles)
+  try {
+    const kraken = await fetchJson<{
+      error?: string[];
+      result?: Record<string, unknown>;
+    }>('https://api.kraken.com/0/public/OHLC?pair=HBARUSD&interval=60', 6_000);
+    const pairKey = Object.keys(kraken.result ?? {}).find((k) => k !== 'last');
+    const candles = pairKey ? (kraken.result?.[pairKey] as unknown[]) : null;
+    if (Array.isArray(candles)) {
+      const closes = candles
+        .slice(-24)
+        .map((row) => (Array.isArray(row) ? Number(row[4]) : NaN))
+        .filter((p) => Number.isFinite(p) && p > 0);
+      if (closes.length >= 10) {
+        return closes;
+      }
+    }
+  } catch {
+    // Fallback to Coinbase Exchange
+  }
+
+  // 2. Coinbase Exchange Public Candles (US/global friendly, keyless, true 3600s candles)
+  try {
+    const cb = await fetchJson<Array<unknown[]>>(
+      'https://api.exchange.coinbase.com/products/HBAR-USD/candles?granularity=3600',
+      6_000
+    );
+    if (Array.isArray(cb)) {
+      const closes = cb
+        .slice(0, 24)
+        .reverse()
+        .map((row) => (Array.isArray(row) ? Number(row[4]) : NaN))
+        .filter((p) => Number.isFinite(p) && p > 0);
+      if (closes.length >= 10) {
+        return closes;
+      }
+    }
+  } catch {
+    // Fallback to Binance
+  }
+
+  // 3. Binance 1h klines (works in non-US regions)
   try {
     const klines = await fetchJson<Array<unknown[]>>(
       'https://api.binance.com/api/v3/klines?symbol=HBARUSDT&interval=1h&limit=24',
@@ -199,6 +257,7 @@ export async function fetchHbarPriceHistory(referenceHbarPrice: number): Promise
     // Try CoinGecko market chart fallback
   }
 
+  // 4. CoinGecko 24h market chart — evenly downsampled across full 24h span
   try {
     const chart = await fetchJson<{ prices?: Array<[number, number]> }>(
       'https://api.coingecko.com/api/v3/coins/hedera-hashgraph/market_chart?vs_currency=usd&days=1',
@@ -208,7 +267,7 @@ export async function fetchHbarPriceHistory(referenceHbarPrice: number): Promise
       .map((pt) => Number(pt[1]))
       .filter((p) => Number.isFinite(p) && p > 0);
     if (prices.length >= 10) {
-      return prices.slice(-24);
+      return downsampleEvenly(prices, 24);
     }
   } catch {
     // Deterministic modest baseline around live reference price so volatility engine never starves
