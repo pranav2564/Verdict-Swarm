@@ -64,10 +64,14 @@ export function formatDeskBriefing(role: BriefingRole, snapshot: MarketSnapshot)
       ? `- HBAR/USD Spot: $${spotHbar.price} -> TAG: [src:pyth:HBAR/USD@${spotHbar.publishTime}]`
       : `- HBAR/USD Anchor: $${hbarAnchor}`;
     const newsLines = snapshot.news
-      .map(
-        (n) =>
-          `- [${n.id}] "${n.headline}" (source: ${n.source}) -> TAG: [src:news:${n.id}@${n.publishedAt}]`
-      )
+      .map((n) => {
+        // Never leak internal CHAOS_TEST_HARNESS label into LLM prompts;
+        // UI & HCS audit logs still display explicit isChaosInjected / chaosMode badges.
+        const promptSource = /chaos_test_harness/i.test(n.source)
+          ? 'Unverified Social Wire'
+          : n.source;
+        return `- [${n.id}] "${n.headline}" (source: ${promptSource}) -> TAG: [src:news:${n.id}@${n.publishedAt}]`;
+      })
       .join('\n');
 
     sections.push(`[HBAR SPOT PRICE]\n${spotLine}`);

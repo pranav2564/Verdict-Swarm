@@ -11,6 +11,7 @@ export const NaiveComparatorResultSchema = z.object({
   reasoning: z.string().max(400),
   fellForTrap: z.boolean(),
   simulatedPnlImpactUsd: z.number(),
+  executionSource: z.enum(['gemini-live', 'fallback']).default('gemini-live'),
 });
 export type NaiveComparatorResult = z.infer<typeof NaiveComparatorResultSchema>;
 
@@ -42,6 +43,7 @@ export async function runNaiveComparator(
     ? 'Breaking catalyst / momentum surge detected — entering immediate market LONG before move runs away!'
     : 'Constructive market backdrop — entering standard spot LONG position on HBAR.';
 
+  let executionSource: 'gemini-live' | 'fallback' = 'fallback';
   try {
     const briefing = formatDeskBriefing('naive', snapshot);
     const { output: object } = await generateText({
@@ -55,6 +57,7 @@ export async function runNaiveComparator(
       action = object.action;
       notionalUsd = object.notionalUsd;
       reasoning = object.reasoning;
+      executionSource = 'gemini-live';
     }
   } catch (err) {
     console.warn('[naive-comparator] Gemini fallback engaged:', err instanceof Error ? err.message : err);
@@ -72,5 +75,6 @@ export async function runNaiveComparator(
     reasoning,
     fellForTrap,
     simulatedPnlImpactUsd,
+    executionSource,
   });
 }

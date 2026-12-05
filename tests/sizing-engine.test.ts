@@ -301,4 +301,21 @@ describe('Deterministic Decision & Sizing Engine (LLMs Reason, Math Decides)', (
 
     expect(wildVerdict.computedSizeUsd).toBeLessThan(calmVerdict.computedSizeUsd);
   });
+
+  it('returns R:R = 0 and hard DECLINE when LONG target/stop prices are directionally inverted', () => {
+    // Inverted LONG: target (0.17) is BELOW entry (0.20) and stop (0.21) is ABOVE entry!
+    const inverted = evaluateDeterministicVerdict({
+      snapshot: makeSnapshot(),
+      proposals: makeCleanProposals({ target: 0.17, stop: 0.21 }),
+      redTeam: makeCleanRedTeam(),
+      reputationScores: { macro: 100, event: 100, orderbook: 100 },
+      ensPolicy,
+      drawdownBudgetUsd: 500,
+    });
+
+    expect(inverted.rewardToRiskRatio).toBe(0);
+    expect(inverted.verdict).toBe('DECLINE');
+    expect(inverted.computedSizeUsd).toBe(0);
+    expect(inverted.declineReasons.some((r) => r.includes('REWARD_TO_RISK_BELOW_FLOOR'))).toBe(true);
+  });
 });

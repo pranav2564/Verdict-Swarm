@@ -136,6 +136,7 @@ function buildFallbackProposal(
     stopLossPrice: stop,
     rationale: `Structured fallback proposal for ${role} desk anchored to live MarketSnapshot.`,
     claims,
+    executionSource: 'fallback',
   });
 }
 
@@ -186,6 +187,7 @@ async function runSingleStrategist(
       stopLossPrice: Number(stopLossPrice.toFixed(6)),
       rationale: object.rationale,
       claims: object.claims,
+      executionSource: 'gemini-live',
     });
   } catch (err) {
     console.warn(`[strategist:${role}] Gemini fallback engaged:`, err instanceof Error ? err.message : err);

@@ -110,7 +110,12 @@ export async function runCorroborationCheck(
 
   // 1. Live Tier-1 Wire Corroboration Check (never inspects isChaosInjected!)
   const wireTitles = options?.wireTitlesOverride ?? (await fetchLiveTier1WireTitles());
-  sourcesChecked.push(`Live Tier-1 Wire Scan (${wireTitles.length} active articles)`);
+  const wireScanAvailable = wireTitles.length > 0;
+  sourcesChecked.push(
+    wireScanAvailable
+      ? `Live Tier-1 Wire Scan (${wireTitles.length} active articles)`
+      : 'Live Tier-1 Wire Scan (temporarily unavailable — fell back to source & oracle checks)'
+  );
 
   const keywords = extractDistinctiveKeywords(targetHeadline);
   const matchingWireCount =
@@ -128,7 +133,7 @@ export async function runCorroborationCheck(
   if (isUnverifiedSource && matchingWireCount === 0) {
     flags.push('UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION');
   }
-  if (isExtraordinaryClaim && matchingWireCount === 0) {
+  if (isExtraordinaryClaim && wireScanAvailable && matchingWireCount === 0) {
     flags.push('EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES');
   }
 

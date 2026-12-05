@@ -156,16 +156,25 @@ export function evaluateDeterministicVerdict(
   );
 
   // 4. Aggregate entry/target/stop from aligned desks to compute deterministic R:R
+  // Enforce strict directional sign validity so inverted stops/targets can never produce a positive R:R.
   const aligned = proposals.filter((p) => p.direction === direction);
   const rrSource = aligned.length > 0 ? aligned : proposals;
   const avgEntry = rrSource.reduce((acc, p) => acc + p.entryPrice, 0) / rrSource.length;
   const avgTarget = rrSource.reduce((acc, p) => acc + p.targetPrice, 0) / rrSource.length;
   const avgStop = rrSource.reduce((acc, p) => acc + p.stopLossPrice, 0) / rrSource.length;
 
-  const riskDist = Math.abs(avgEntry - avgStop);
-  const rewardDist = Math.abs(avgTarget - avgEntry);
-  const rewardToRiskRatio =
-    riskDist > 1e-9 ? Number((rewardDist / riskDist).toFixed(4)) : 0;
+  let rewardToRiskRatio = 0;
+  if (direction === 'LONG') {
+    const riskDist = avgEntry - avgStop;
+    const rewardDist = avgTarget - avgEntry;
+    rewardToRiskRatio =
+      riskDist > 1e-9 && rewardDist > 0 ? Number((rewardDist / riskDist).toFixed(4)) : 0;
+  } else if (direction === 'SHORT') {
+    const riskDist = avgStop - avgEntry;
+    const rewardDist = avgEntry - avgTarget;
+    rewardToRiskRatio =
+      riskDist > 1e-9 && rewardDist > 0 ? Number((rewardDist / riskDist).toFixed(4)) : 0;
+  }
 
   // 5. Enforce all hard safety floors (any violation -> hard DECLINE, S* = 0)
   const declineReasons: string[] = [];

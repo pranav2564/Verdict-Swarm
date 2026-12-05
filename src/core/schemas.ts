@@ -117,6 +117,7 @@ export const StrategistProposalSchema = z.object({
   stopLossPrice: z.number().positive(),
   rationale: z.string().max(600),
   claims: z.array(ProvenanceClaimSchema).min(1),
+  executionSource: z.enum(['gemini-live', 'fallback']).optional(),
 });
 export type StrategistProposal = z.infer<typeof StrategistProposalSchema>;
 
