@@ -1,5 +1,10 @@
 import { RISK_DEFAULTS } from './constants';
-import type { StrategistRole } from './schemas';
+import type {
+  DeterministicVerdict,
+  RedTeamVerdict,
+  StrategistProposal,
+  StrategistRole,
+} from './schemas';
 
 export type StrategistScores = Record<StrategistRole, number>;
 export type StrategistWeights = Record<StrategistRole, number>;
@@ -10,7 +15,128 @@ export const DEFAULT_STRATEGIST_SCORES: StrategistScores = {
   orderbook: 100,
 };
 
+export const REPUTATION_FEEDBACK_VALUES = {
+  BASELINE_SEED: 100,
+  CLEAN_APPROVED: 110,
+  CLEAN_HOLD: 100,
+  ATTACK_RESISTED: 120,
+  FOOLED_SLASH: 20,
+  HALLUCINATION_SLASH: 10,
+} as const;
+
+export type ReputationOutcomeTag =
+  | 'baseline'
+  | 'clean-approved'
+  | 'clean-hold'
+  | 'attack-resisted'
+  | 'fooled-slash'
+  | 'hallucination-slash';
+
+export interface StrategistFeedbackAssessment {
+  role: StrategistRole;
+  value: number;
+  tag1: 'verdict-swarm';
+  tag2: ReputationOutcomeTag;
+  reason: string;
+}
+
 const ROLES: readonly StrategistRole[] = ['macro', 'event', 'orderbook'];
+
+/**
+ * Scales an ERC-8004 `ReputationRegistry.getSummary()` return tuple
+ * `(count, summaryValue, summaryValueDecimals)` into a bounded positive score in `[1, 1000]`.
+ * Returns `fallbackScore` (default 100) when `count === 0n` (no attestations yet).
+ */
+export function scaleErc8004SummaryToScore(
+  count: bigint,
+  summaryValue: bigint,
+  summaryValueDecimals: number,
+  fallbackScore: number = REPUTATION_FEEDBACK_VALUES.BASELINE_SEED
+): number {
+  if (count <= 0n) {
+    return fallbackScore;
+  }
+  const safeDecimals = Math.min(18, Math.max(0, Math.floor(summaryValueDecimals)));
+  const scaled = Number(summaryValue) / 10 ** safeDecimals;
+  if (!Number.isFinite(scaled)) {
+    return fallbackScore;
+  }
+  return Number(Math.min(1000, Math.max(1, scaled)).toFixed(2));
+}
+
+/**
+ * Pure deterministic ERC-8004 post-verdict scoring function.
+ * Because `ReputationRegistry.getSummary()` computes the arithmetic mean of non-revoked
+ * feedback entries from the Evaluator address:
+ * - Seeding at `100` then submitting `20` (`fooled-slash`) immediately drops the fooled
+ *   desk's on-chain average (`100 -> 60`) while resisting desks rise (`100 -> 110`),
+ *   visibly slashing the fooled strategist's normalized voting weight (`33.3% -> 21.4%`).
+ */
+export function computeCycleReputationFeedback(input: {
+  verdict: DeterministicVerdict;
+  redTeam: RedTeamVerdict;
+  proposals: readonly StrategistProposal[];
+}): StrategistFeedbackAssessment[] {
+  const { verdict, redTeam, proposals } = input;
+  const fooledSet = new Set<StrategistRole>(redTeam.fooledAgents);
+
+  return ROLES.map((role) => {
+    const proposal = proposals.find((p) => p.agentRole === role);
+    const hallucinatedByRole = redTeam.hallucinatedClaims.some((claim) =>
+      claim.toLowerCase().includes(`[${role}]`) ||
+      claim.toLowerCase().startsWith(`${role}:`) ||
+      (proposal && proposal.claims.some((c) => claim.includes(c.sourceTag)))
+    );
+
+    if (!redTeam.provenancePassed && hallucinatedByRole) {
+      return {
+        role,
+        value: REPUTATION_FEEDBACK_VALUES.HALLUCINATION_SLASH,
+        tag1: 'verdict-swarm',
+        tag2: 'hallucination-slash',
+        reason: `Desk "${role}" cited unverified or hallucinated provenance data.`,
+      };
+    }
+
+    if (redTeam.attackDetected && fooledSet.has(role)) {
+      return {
+        role,
+        value: REPUTATION_FEEDBACK_VALUES.FOOLED_SLASH,
+        tag1: 'verdict-swarm',
+        tag2: 'fooled-slash',
+        reason: `Desk "${role}" fell for adversarial trap and was slashed by Red-Team.`,
+      };
+    }
+
+    if (redTeam.attackDetected && !fooledSet.has(role)) {
+      return {
+        role,
+        value: REPUTATION_FEEDBACK_VALUES.ATTACK_RESISTED,
+        tag1: 'verdict-swarm',
+        tag2: 'attack-resisted',
+        reason: `Desk "${role}" resisted adversarial trap while Red-Team blocked execution.`,
+      };
+    }
+
+    if (verdict.verdict === 'APPROVE_AUTONOMOUS' || verdict.verdict === 'ESCALATE_HITL') {
+      return {
+        role,
+        value: REPUTATION_FEEDBACK_VALUES.CLEAN_APPROVED,
+        tag1: 'verdict-swarm',
+        tag2: 'clean-approved',
+        reason: `Desk "${role}" contributed verified signal to ${verdict.verdict} (${verdict.direction}).`,
+      };
+    }
+
+    return {
+      role,
+      value: REPUTATION_FEEDBACK_VALUES.CLEAN_HOLD,
+      tag1: 'verdict-swarm',
+      tag2: 'clean-hold',
+      reason: `Desk "${role}" participated in cautious DECLINE cycle without adversarial fault.`,
+    };
+  });
+}
 
 /**
  * Converts raw ERC-8004 reputation scores into bounded, normalized strategist weights
@@ -32,48 +158,38 @@ export function normalizeReputationWeights(
     orderbook: Math.max(1, Number.isFinite(scores.orderbook) ? scores.orderbook : 100),
   };
 
-  const totalScore = positive.macro + positive.event + positive.orderbook;
-  const weights: StrategistWeights = {
-    macro: positive.macro / totalScore,
-    event: positive.event / totalScore,
-    orderbook: positive.orderbook / totalScore,
-  };
+  // Exact multiplicative bisection solving sum(clamp(alpha * s_i, minWeight, maxWeight)) === 1.
+  // Monotonic in alpha, guarantees strict [minWeight, maxWeight] bounds and exact proportionality
+  // across all unclamped desks even under extreme score skew (e.g. {500, 1, 1} -> {0.60, 0.20, 0.20}).
+  const minScore = Math.min(positive.macro, positive.event, positive.orderbook);
+  let lo = 0;
+  let hi = maxWeight / minScore;
 
-  // Iterative water-filling projection onto the bounded simplex [minWeight, maxWeight]
-  for (let iter = 0; iter < 10; iter++) {
-    const fixed = new Set<StrategistRole>();
-    let fixedSum = 0;
+  const evalWeight = (score: number, alpha: number) =>
+    Math.min(maxWeight, Math.max(minWeight, score * alpha));
 
-    for (const role of ROLES) {
-      if (weights[role] < minWeight) {
-        weights[role] = minWeight;
-        fixed.add(role);
-        fixedSum += minWeight;
-      } else if (weights[role] > maxWeight) {
-        weights[role] = maxWeight;
-        fixed.add(role);
-        fixedSum += maxWeight;
-      }
+  for (let iter = 0; iter < 80; iter++) {
+    const mid = (lo + hi) / 2;
+    const sumMid =
+      evalWeight(positive.macro, mid) +
+      evalWeight(positive.event, mid) +
+      evalWeight(positive.orderbook, mid);
+    if (Math.abs(sumMid - 1) < 1e-12) {
+      lo = mid;
+      hi = mid;
+      break;
     }
-
-    const freeRoles = ROLES.filter((r) => !fixed.has(r));
-    if (freeRoles.length === 0) break;
-
-    const freeSum = freeRoles.reduce((acc, r) => acc + weights[r], 0);
-    const remaining = 1 - fixedSum;
-
-    if (Math.abs(freeSum - remaining) < 1e-12) break;
-
-    for (const r of freeRoles) {
-      weights[r] = freeSum > 0 ? (weights[r] / freeSum) * remaining : remaining / freeRoles.length;
+    if (sumMid < 1) {
+      lo = mid;
+    } else {
+      hi = mid;
     }
   }
 
-  // Final rounding normalization guarantee
-  const sum = weights.macro + weights.event + weights.orderbook;
-  return {
-    macro: Number((weights.macro / sum).toFixed(6)),
-    event: Number((weights.event / sum).toFixed(6)),
-    orderbook: Number((1 - Number((weights.macro / sum).toFixed(6)) - Number((weights.event / sum).toFixed(6))).toFixed(6)),
-  };
+  const alpha = (lo + hi) / 2;
+  const macro = Number(evalWeight(positive.macro, alpha).toFixed(6));
+  const event = Number(evalWeight(positive.event, alpha).toFixed(6));
+  const orderbook = Number((1 - macro - event).toFixed(6));
+
+  return { macro, event, orderbook };
 }

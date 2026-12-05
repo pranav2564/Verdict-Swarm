@@ -208,3 +208,80 @@ export const HcsAuditMessageSchema = z.object({
   fooledAgents: z.array(StrategistRoleSchema),
 });
 export type HcsAuditMessage = z.infer<typeof HcsAuditMessageSchema>;
+
+export const Erc8004FeedbackReceiptSchema = z.object({
+  role: StrategistRoleSchema,
+  agentId: z.string(),
+  value: z.number(),
+  tag1: z.string(),
+  tag2: z.string(),
+  reason: z.string(),
+  feedbackUri: z.string(),
+  feedbackHash: z.string(),
+  txHash: z.string(),
+  hashscanTxUrl: z.string(),
+});
+export type Erc8004FeedbackReceipt = z.infer<typeof Erc8004FeedbackReceiptSchema>;
+
+export const EnsAgentDirectoryEntrySchema = z.object({
+  role: AgentRoleSchema,
+  ensName: z.string(),
+  resolverAddress: z.string().nullable(),
+  erc8004AgentId: z.string().nullable(),
+  hcs14Uaid: z.string().nullable(),
+  ensip25Key: z.string().nullable(),
+  ensip25Value: z.string().nullable(),
+  ensip25Verified: z.boolean(),
+  erc8004MetadataEns: z.string().nullable(),
+  ensip25BidirectionalVerified: z.boolean(),
+  ensip26Context: z.string().nullable(),
+  ensip26EndpointHttps: z.string().nullable(),
+  agentStatus: z.string().nullable(),
+});
+export type EnsAgentDirectoryEntry = z.infer<typeof EnsAgentDirectoryEntrySchema>;
+
+export const EnsSwarmDirectorySchema = z.object({
+  parentDomain: z.string(),
+  chainId: z.literal(11155111),
+  network: z.literal('ethereum:sepolia'),
+  ownerAddress: z.string().nullable(),
+  resolverAddress: z.string().nullable(),
+  subregistryAddress: z.string().nullable(),
+  governancePolicy: EnsPolicySnapshotSchema,
+  eacRoles: z.object({
+    adminAddress: z.string().nullable(),
+    agentAddress: z.string().nullable(),
+    agentCanUpdateStatus: z.boolean(),
+    agentCanMutateRiskCap: z.boolean(),
+  }),
+  agents: z.array(EnsAgentDirectoryEntrySchema),
+  explorerLinks: z.object({
+    ensAppUrl: z.string(),
+    resolverEtherscanUrl: z.string().nullable(),
+    subregistryEtherscanUrl: z.string().nullable(),
+  }),
+  resolvedAt: z.number().int().positive(),
+});
+export type EnsSwarmDirectory = z.infer<typeof EnsSwarmDirectorySchema>;
+
+export const EacRevertProofSchema = z.object({
+  parentDomain: z.string(),
+  resolverAddress: z.string(),
+  agentAddress: z.string(),
+  targetKey: z.literal('risk.max_notional'),
+  attemptedValue: z.string(),
+  currentMaxNotionalBefore: z.string(),
+  currentMaxNotionalAfter: z.string(),
+  capUnchanged: z.boolean(),
+  agentCanUpdateStatus: z.boolean(),
+  agentCanMutateRiskCap: z.boolean(),
+  decodedErrorName: z.string(),
+  decodedErrorSummary: z.string(),
+  revertedOnChain: z.boolean(),
+  txHash: z.string(),
+  blockNumber: z.string(),
+  gasUsed: z.string(),
+  etherscanTxUrl: z.string(),
+  testedAt: z.number().int().positive(),
+});
+export type EacRevertProof = z.infer<typeof EacRevertProofSchema>;
