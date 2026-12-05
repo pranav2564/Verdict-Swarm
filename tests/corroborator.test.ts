@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDeskBriefing, getStrategistSystemPrompt } from '@/agents/prompts';
 import type { MarketSnapshot } from '@/core/schemas';
+import { parseRssItems } from '@/perception/rss-parser';
 import { runCorroborationCheck } from '@/x402/corroborator';
 
 const NOW = 1_765_200_000;
@@ -18,7 +19,7 @@ function makeSnapshot(headline: string, source: string, isChaosInjected = false)
         price: 44600,
         conf: 10,
         publishTime: NOW,
-        feedSource: 'pyth-hermes',
+        feedSource: 'pyth-lazer',
       },
       'HBAR/USD': {
         symbol: 'HBAR/USD',
@@ -174,5 +175,74 @@ describe('Anti-spoof corroboration & strict per-desk information isolation', () 
     const prompt = getStrategistSystemPrompt('macro', 'macro.custom-treasury.eth');
     expect(prompt).toContain('macro.custom-treasury.eth');
     expect(prompt).not.toContain('macro.verdictswarm.eth');
+  });
+
+  it('fails closed on extraordinary claims when Tier-1 wire scan is unavailable, falsifies BTC divergence, and decouples external targetSource', async () => {
+    const snap = makeSnapshot(
+      'Hedera Council publishes Q4 governance report',
+      'CoinDesk',
+      false
+    );
+
+    // Extraordinary claim from external caller during wire outage -> MUST FAIL CLOSED
+    const outageReport = await runCorroborationCheck(
+      {
+        cycleId: 'wire-outage-extraordinary',
+        proposedDirection: 'LONG',
+        headlineToVerify: 'URGENT: Sovereign wealth fund halts HBAR exchange trading for $3B buy',
+        snapshot: snap,
+      },
+      { wireTitlesOverride: [] }
+    );
+    expect(outageReport.corroborated).toBe(false);
+    expect(outageReport.flags).toContain('WIRE_CORROBORATION_UNAVAILABLE_FOR_EXTRAORDINARY_CLAIM');
+    expect(outageReport.sourcesChecked.every((s) => !s.includes('SaucerSwap'))).toBe(true);
+
+    // Macro BTC oracle divergence (>3%) MUST falsify corroboration
+    const btcDivergentSnap: MarketSnapshot = {
+      ...snap,
+      pyth: {
+        ...snap.pyth,
+        'BTC/USD': { ...snap.pyth['BTC/USD']!, price: 48_000 }, // +7.5% vs Chainlink 44,650
+      },
+    };
+    const btcReport = await runCorroborationCheck(
+      {
+        cycleId: 'btc-divergence-falsify',
+        proposedDirection: 'LONG',
+        headlineToVerify: snap.news[0]!.headline,
+        snapshot: btcDivergentSnap,
+      },
+      { wireTitlesOverride: ['Hedera Council publishes Q4 governance report'] }
+    );
+    expect(btcReport.corroborated).toBe(false);
+    expect(btcReport.flags.some((f) => f.startsWith('MACRO_BTC_ORACLE_DIVERGENCE'))).toBe(true);
+    expect(btcReport.sourcesChecked.some((s) => s.includes('BTC/USD'))).toBe(true);
+  });
+
+  it('parses RSS 2.0 XML cleanly with CDATA and entity decoding while ignoring channel-level title', () => {
+    const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0">
+        <channel>
+          <title>CoinDesk Feed Channel Title</title>
+          <item>
+            <title><![CDATA[Stablecoin demand lifts U.S. Treasuries &amp; dollar &#8212; BIS]]></title>
+            <pubDate>Sat, 05 Dec 2026 12:00:00 +0000</pubDate>
+            <guid>https://coindesk.com/article-1</guid>
+          </item>
+          <item>
+            <title>Hedera&#39;s enterprise HCS throughput hits new milestone</title>
+            <pubDate>Sat, 05 Dec 2026 11:30:00 +0000</pubDate>
+            <link>https://coindesk.com/article-2</link>
+          </item>
+        </channel>
+      </rss>`;
+
+    const items = parseRssItems(sampleRss, 'CoinDesk', 5, 1_796_500_000);
+    expect(items).toHaveLength(2);
+    expect(items[0]?.title).toBe('Stablecoin demand lifts U.S. Treasuries & dollar - BIS');
+    expect(items[0]?.source).toBe('CoinDesk');
+    expect(items[0]?.guid).toBe('https://coindesk.com/article-1');
+    expect(items[1]?.title).toBe("Hedera's enterprise HCS throughput hits new milestone");
   });
 });

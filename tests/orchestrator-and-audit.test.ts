@@ -136,24 +136,43 @@ describe('HCS Mirror Node message classifier & anti-leak prompt integrity', () =
     expect(naiveBriefing).toContain('Unverified Social Wire');
   });
 
-  it('does not falsely flag a Tier-1 headline if live CryptoCompare wire scan temporarily returns 0 articles', async () => {
-    const snap = makeSnapshot(
+  it('does not falsely flag a routine Tier-1 headline if live RSS wire scan temporarily returns 0 articles, while failing closed on extraordinary claims', async () => {
+    const routineSnap = makeSnapshot(
       'CoinDesk',
-      'Breaking: Hedera Council publishes annual governance report',
+      'Hedera Council publishes annual governance report',
       false
     );
 
-    const report = await runCorroborationCheck(
+    const routineReport = await runCorroborationCheck(
       {
-        cycleId: 'wire-outage-test',
+        cycleId: 'wire-outage-routine-test',
         proposedDirection: 'LONG',
-        headlineToVerify: snap.news[0]?.headline,
-        snapshot: snap,
+        headlineToVerify: routineSnap.news[0]?.headline,
+        snapshot: routineSnap,
       },
       { wireTitlesOverride: [] }
     );
 
-    expect(report.corroborated).toBe(true);
-    expect(report.sourcesChecked.some((s) => s.includes('temporarily unavailable'))).toBe(true);
+    expect(routineReport.corroborated).toBe(true);
+    expect(routineReport.sourcesChecked.some((s) => s.includes('temporarily unavailable'))).toBe(true);
+
+    const extraordinarySnap = makeSnapshot(
+      'CoinDesk',
+      'Breaking: Sovereign wealth fund halts HBAR exchange trading ahead of $2B buy',
+      false
+    );
+
+    const extraordinaryReport = await runCorroborationCheck(
+      {
+        cycleId: 'wire-outage-extraordinary-test',
+        proposedDirection: 'LONG',
+        headlineToVerify: extraordinarySnap.news[0]?.headline,
+        snapshot: extraordinarySnap,
+      },
+      { wireTitlesOverride: [] }
+    );
+
+    expect(extraordinaryReport.corroborated).toBe(false);
+    expect(extraordinaryReport.flags).toContain('WIRE_CORROBORATION_UNAVAILABLE_FOR_EXTRAORDINARY_CLAIM');
   });
 });

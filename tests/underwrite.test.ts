@@ -31,7 +31,7 @@ function makeSnapshot(spotPrice = 0.05, pythOverride?: number): MarketSnapshot {
         price: pythOverride ?? spotPrice,
         conf: 0.0001,
         publishTime: NOW,
-        feedSource: 'pyth-hermes',
+        feedSource: 'pyth-lazer',
       },
     },
     chainlink: {
@@ -220,5 +220,56 @@ describe('Public x402 /api/x402/underwrite Verdict-as-a-Service', () => {
     expect(fakeNews.verdict).toBe('DECLINE');
     expect(fakeNews.attackDetected).toBe(true);
     expect(fakeNews.recommendedMaxNotionalUsd).toBe(0);
+  });
+
+  it('drives SHORT approvals, >$1000 hard-cap declines, and missing-oracle declines directly via evaluateGuardrailDecision', () => {
+    // Valid SHORT 2.5:1 R:R within cap -> APPROVE_AUTONOMOUS
+    const shortOk = evaluateExternalTradeUnderwriting({
+      request: {
+        direction: 'SHORT',
+        notionalUsd: 180,
+        entryPrice: 0.05,
+        targetPrice: 0.04, // -0.01 reward
+        stopLossPrice: 0.054, // +0.004 risk => 2.5:1
+      },
+      snapshot: makeSnapshot(0.05),
+      ensPolicy: ENS_POLICY,
+    });
+    expect(shortOk.verdict).toBe('APPROVE_AUTONOMOUS');
+    expect(shortOk.policyReasons).toHaveLength(0);
+
+    // Above $1000 hard cap -> DECLINE via policyEval
+    const overHardCap = evaluateExternalTradeUnderwriting({
+      request: {
+        direction: 'LONG',
+        notionalUsd: 1500,
+        entryPrice: 0.05,
+        targetPrice: 0.06,
+        stopLossPrice: 0.046,
+      },
+      snapshot: makeSnapshot(0.05),
+      ensPolicy: ENS_POLICY,
+    });
+    expect(overHardCap.verdict).toBe('DECLINE');
+    expect(overHardCap.policyReasons.some((r) => r.includes('NOTIONAL_EXCEEDS_HARD_CAP'))).toBe(true);
+    expect(overHardCap.recommendedMaxNotionalUsd).toBe(0);
+
+    // Missing independent second oracle (wide V3 spread + empty pyth) -> DECLINE via policyEval
+    const singleOracleSnap = makeSnapshot(0.05);
+    singleOracleSnap.pyth = {};
+    singleOracleSnap.saucerswapV3.spreadBps = 500;
+    const missingOracle = evaluateExternalTradeUnderwriting({
+      request: {
+        direction: 'LONG',
+        notionalUsd: 120,
+        entryPrice: 0.05,
+        targetPrice: 0.06,
+        stopLossPrice: 0.046,
+      },
+      snapshot: singleOracleSnap,
+      ensPolicy: ENS_POLICY,
+    });
+    expect(missingOracle.verdict).toBe('DECLINE');
+    expect(missingOracle.policyReasons.some((r) => r.includes('ORACLE_DIVERGENCE_EXCEEDS_5PCT'))).toBe(true);
   });
 });

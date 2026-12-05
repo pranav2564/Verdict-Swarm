@@ -264,6 +264,21 @@ describe('Serverless Cold-Start HITL Hydration (Mirror Node + HCS)', () => {
     expect(queue[0]?.returnBytes?.bytesBase64).toBe(warmRecord.returnBytes?.bytesBase64);
   });
 
+  it('strictly drops forged HCS-only schedule IDs that have no matching authentic Mirror Node schedule', () => {
+    const queue = reconcileHitlQueueFromChain({
+      inMemoryRecords: [],
+      mirrorSchedules: [],
+      hcsVerdicts: [makeVerdictEntry({ scheduleId: '0.0.88887777' })],
+      hcsHitlEvents: [],
+      operatorAccountId: OPERATOR_ID,
+      humanCosignerAccountId: HUMAN_ID,
+      defaultMaxAutonomousNotionalUsd: 250,
+      defaultMinRewardToRisk: 2.0,
+    });
+
+    expect(queue).toHaveLength(0);
+  });
+
   it('parses valid VerdictSwarm HITL schedule memos and rejects invalid ones', () => {
     expect(parseHitlScheduleMemo('VerdictSwarm HITL LONG #vs-12345')).toEqual({
       direction: 'LONG',
@@ -290,15 +305,16 @@ describe('Production URL Hygiene (Zero localhost ENSIP-26 Leaks)', () => {
     );
   });
 
-  it('falls back to Vercel production host if NEXT_PUBLIC_APP_URL is localhost on Vercel', () => {
-    const resolved = resolveAppBaseUrl({
-      env: {
-        NODE_ENV: 'production',
-        VERCEL: '1',
-        NEXT_PUBLIC_APP_URL: 'http://localhost:3000',
-        VERCEL_PROJECT_PRODUCTION_URL: 'verdict-swarm.vercel.app',
-      },
-    });
-    expect(resolved).toBe('https://verdict-swarm.vercel.app');
+  it('falls back to Vercel production host if NEXT_PUBLIC_APP_URL is localhost on Vercel (both standard and requirePublicHttps modes)', () => {
+    const env = {
+      NODE_ENV: 'production' as const,
+      VERCEL: '1',
+      NEXT_PUBLIC_APP_URL: 'http://localhost:3000',
+      VERCEL_PROJECT_PRODUCTION_URL: 'verdict-swarm.vercel.app',
+    };
+    expect(resolveAppBaseUrl({ env })).toBe('https://verdict-swarm.vercel.app');
+    expect(resolveAppBaseUrl({ env, requirePublicHttps: true })).toBe(
+      'https://verdict-swarm.vercel.app'
+    );
   });
 });

@@ -318,4 +318,92 @@ describe('Deterministic Decision & Sizing Engine (LLMs Reason, Math Decides)', (
     expect(inverted.computedSizeUsd).toBe(0);
     expect(inverted.declineReasons.some((r) => r.includes('REWARD_TO_RISK_BELOW_FLOOR'))).toBe(true);
   });
+
+  it('verifies exact analytical S* formula, SHORT valid/inverted geometry, and HOLD consensus decline', () => {
+    // 1. Exact analytical S* check with identical proposals (D_JS === 0)
+    const uniformProposals: [StrategistProposal, StrategistProposal, StrategistProposal] =
+      makeCleanProposals().map((p) => ({
+        ...p,
+        probabilities: { long: 0.8, short: 0.1, hold: 0.1 },
+        conviction: 0.8,
+      })) as [StrategistProposal, StrategistProposal, StrategistProposal];
+
+    const snap = makeSnapshot();
+    const sigma = computeRealizedVolatility(snap.hbarPriceHistory);
+    const verdict = evaluateDeterministicVerdict({
+      snapshot: snap,
+      proposals: uniformProposals,
+      redTeam: makeCleanRedTeam({ riskPenalty: 0.1 }),
+      reputationScores: { macro: 100, event: 100, orderbook: 100 },
+      ensPolicy: { ...ensPolicy, maxNotionalUsd: 500 },
+      drawdownBudgetUsd: 750,
+    });
+
+    // Exact closed-form: netEdge = 0.8 - 0.6*0 - 0.85*0.1 = 0.715; S* = 750 * 0.715 / (sigma * 100)
+    const expectedSStar = Number((750 * (0.715 / (sigma * 100))).toFixed(2));
+    expect(verdict.jsDivergence).toBe(0);
+    expect(verdict.computedSizeUsd).toBe(expectedSStar);
+
+    // 2. Valid SHORT trade (target 0.176 < entry 0.20 < stop 0.21 => 2.4:1 R:R)
+    const shortProposals: [StrategistProposal, StrategistProposal, StrategistProposal] =
+      makeCleanProposals().map((p) => ({
+        ...p,
+        direction: 'SHORT',
+        probabilities: { long: 0.08, short: 0.8, hold: 0.12 },
+        entryPrice: 0.2,
+        targetPrice: 0.176,
+        stopLossPrice: 0.21,
+      })) as [StrategistProposal, StrategistProposal, StrategistProposal];
+
+    const shortVerdict = evaluateDeterministicVerdict({
+      snapshot: snap,
+      proposals: shortProposals,
+      redTeam: makeCleanRedTeam(),
+      reputationScores: { macro: 100, event: 100, orderbook: 100 },
+      ensPolicy,
+      drawdownBudgetUsd: 750,
+    });
+    expect(shortVerdict.direction).toBe('SHORT');
+    expect(shortVerdict.rewardToRiskRatio).toBeCloseTo(2.4, 4);
+    expect(shortVerdict.verdict).toBe('APPROVE_AUTONOMOUS');
+
+    // 3. Inverted SHORT trade (target above entry) -> R:R = 0 -> DECLINE
+    const invertedShort: [StrategistProposal, StrategistProposal, StrategistProposal] =
+      shortProposals.map((p) => ({
+        ...p,
+        targetPrice: 0.22,
+        stopLossPrice: 0.19,
+      })) as [StrategistProposal, StrategistProposal, StrategistProposal];
+
+    const badShortVerdict = evaluateDeterministicVerdict({
+      snapshot: snap,
+      proposals: invertedShort,
+      redTeam: makeCleanRedTeam(),
+      reputationScores: { macro: 100, event: 100, orderbook: 100 },
+      ensPolicy,
+      drawdownBudgetUsd: 750,
+    });
+    expect(badShortVerdict.rewardToRiskRatio).toBe(0);
+    expect(badShortVerdict.verdict).toBe('DECLINE');
+
+    // 4. HOLD consensus -> SWARM_CONSENSUS_HOLD decline
+    const holdProposals: [StrategistProposal, StrategistProposal, StrategistProposal] =
+      makeCleanProposals().map((p) => ({
+        ...p,
+        direction: 'HOLD',
+        probabilities: { long: 0.1, short: 0.1, hold: 0.8 },
+      })) as [StrategistProposal, StrategistProposal, StrategistProposal];
+
+    const holdVerdict = evaluateDeterministicVerdict({
+      snapshot: snap,
+      proposals: holdProposals,
+      redTeam: makeCleanRedTeam(),
+      reputationScores: { macro: 100, event: 100, orderbook: 100 },
+      ensPolicy,
+      drawdownBudgetUsd: 750,
+    });
+    expect(holdVerdict.verdict).toBe('DECLINE');
+    expect(holdVerdict.direction).toBe('HOLD');
+    expect(holdVerdict.declineReasons).toContain('SWARM_CONSENSUS_HOLD');
+  });
 });

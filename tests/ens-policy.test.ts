@@ -88,34 +88,45 @@ describe('ENSv2 Governance Policy Parser, ENSIP-25 ERC-7930 Encoder & Dynamic HI
     ).toThrow(/hedera\.hcs_topic/);
   });
 
-  it('tunes standard vs HIGH_VALUE_ESCALATION ticket budgets across 2%–15% realized volatility regimes', () => {
+  it('computes volatility-independent drawdown budgets so doubling sigma_realized strictly halves S* and low caps never falsely escalate', () => {
     const cleanNetEdge = 0.65;
 
-    for (const maxNotionalUsd of [150, 250, 400]) {
+    for (const maxNotionalUsd of [50, 100, 150, 250, 400]) {
+      const standardBudget = computeDynamicDrawdownBudgetUsd({
+        maxNotionalUsd,
+        chaosMode: 'NONE',
+      });
+      const escalationBudget = computeDynamicDrawdownBudgetUsd({
+        maxNotionalUsd,
+        chaosMode: 'HIGH_VALUE_ESCALATION',
+      });
+
+      // Exact linear ratio to ENSv2 cap — zero dependence on realizedVolatility
+      expect(standardBudget).toBe(Math.round(maxNotionalUsd * 3));
+      expect(escalationBudget).toBe(Math.min(30_000, Math.round(maxNotionalUsd * 40)));
+
+      // Doubling realized volatility (0.04 -> 0.08) cuts S* strictly in half (zero algebraic cancellation!)
+      const sizeAt4Pct =
+        standardBudget * (cleanNetEdge / (0.04 * RISK_DEFAULTS.VOLATILITY_SCALE_K));
+      const sizeAt8Pct =
+        standardBudget * (cleanNetEdge / (0.08 * RISK_DEFAULTS.VOLATILITY_SCALE_K));
+      expect(sizeAt8Pct).toBeCloseTo(sizeAt4Pct / 2, 6);
+
+      // Across realistic 2%–14% realized volatility:
+      // - Standard cycles stay strictly within maxNotionalUsd (even at low caps like $50/$100)
+      // - HIGH_VALUE_ESCALATION reliably crosses maxNotionalUsd into ESCALATE_HITL
       for (const realizedVolatility of [0.02, 0.05, 0.1, 0.14]) {
-        const standardBudget = computeDynamicDrawdownBudgetUsd({
-          maxNotionalUsd,
-          realizedVolatility,
-          chaosMode: 'NONE',
-        });
         const standardSize = Math.min(
           RISK_DEFAULTS.HARD_POSITION_CAP_USD,
           standardBudget * (cleanNetEdge / (realizedVolatility * RISK_DEFAULTS.VOLATILITY_SCALE_K))
         );
-        // Standard clean cycle lands strictly below resolved ENSv2 cap (APPROVE_AUTONOMOUS)
-        expect(standardSize).toBeGreaterThan(20);
+        expect(standardSize).toBeGreaterThan(0);
         expect(standardSize).toBeLessThanOrEqual(maxNotionalUsd);
 
-        const escalationBudget = computeDynamicDrawdownBudgetUsd({
-          maxNotionalUsd,
-          realizedVolatility,
-          chaosMode: 'HIGH_VALUE_ESCALATION',
-        });
         const escalationSize = Math.min(
           RISK_DEFAULTS.HARD_POSITION_CAP_USD,
           escalationBudget * (cleanNetEdge / (realizedVolatility * RISK_DEFAULTS.VOLATILITY_SCALE_K))
         );
-        // HIGH_VALUE_ESCALATION reliably crosses resolved ENSv2 cap into ESCALATE_HITL even at ~10-14% vol
         expect(escalationSize).toBeGreaterThan(maxNotionalUsd);
         expect(escalationSize).toBeLessThanOrEqual(RISK_DEFAULTS.HARD_POSITION_CAP_USD);
       }

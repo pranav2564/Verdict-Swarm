@@ -32,15 +32,15 @@ const SAMPLE_SNAPSHOT: MarketSnapshot = {
       price: 0.2,
       conf: 0.0002,
       publishTime: 1796457000,
-      feedSource: 'pyth-hermes',
+      feedSource: 'pyth-lazer',
     },
-    VOO: {
-      symbol: 'VOO',
+    'VOO/USD': {
+      symbol: 'VOO/USD',
       feedId: '1472',
       price: 602.4,
       conf: 0.1,
       publishTime: 1796457000,
-      feedSource: 'pyth-hermes',
+      feedSource: 'pyth-lazer',
     },
   },
   chainlink: {
@@ -167,6 +167,29 @@ describe('dashboard-helpers: inspectClaimProvenance', () => {
     );
     expect(malformed.verified).toBe(false);
     expect(malformed.reason).toContain('Malformed provenance tag');
+
+    const missingNumericVal = inspectClaimProvenance(
+      {
+        statement: 'Omitted value on numeric feed',
+        claimedMetric: 'pyth:HBAR/USD',
+        sourceTag: '[src:pyth:HBAR/USD@1796457000]',
+      },
+      SAMPLE_SNAPSHOT
+    );
+    expect(missingNumericVal.verified).toBe(false);
+    expect(missingNumericVal.reason).toContain('Missing required numeric claimedValue');
+
+    const wrongMetric = inspectClaimProvenance(
+      {
+        statement: 'Mismatched metric name',
+        claimedMetric: 'pyth:VOO/USD',
+        claimedValue: 0.2,
+        sourceTag: '[src:pyth:HBAR/USD@1796457000]',
+      },
+      SAMPLE_SNAPSHOT
+    );
+    expect(wrongMetric.verified).toBe(false);
+    expect(wrongMetric.reason).toContain('Mismatched claimedMetric');
   });
 });
 

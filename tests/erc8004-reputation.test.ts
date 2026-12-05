@@ -178,4 +178,48 @@ describe('ERC-8004 Reputation Scaling & Slashing Mechanics', () => {
     expect(weights.orderbook).toBeGreaterThanOrEqual(0.1);
     expect(weights.macro + weights.event + weights.orderbook).toBeCloseTo(1.0, 6);
   });
+
+  it('isolates HALLUCINATION_SLASH strictly to the offending desk when multiple desks share the same sourceTag', () => {
+    const sharedTag = '[src:chainlink:HBAR/USD@1765300000]';
+    const proposals = [
+      makeProposal('macro', sharedTag),
+      makeProposal('event', sharedTag),
+      makeProposal('orderbook', sharedTag),
+    ];
+
+    // Case 1: Explicit hallucinatedAgents attribution
+    const withExplicitAgents = computeCycleReputationFeedback({
+      verdict: makeVerdict('DECLINE'),
+      redTeam: makeRedTeam({
+        provenancePassed: false,
+        hallucinatedAgents: ['event'],
+        hallucinatedClaims: [`[event] ${sharedTag}: Hallucinated precision`],
+        attackDetected: true,
+        fooledAgents: ['event'],
+      }),
+      proposals,
+    });
+    const byRole1 = Object.fromEntries(withExplicitAgents.map((a) => [a.role, a]));
+    expect(byRole1.event?.tag2).toBe('hallucination-slash');
+    expect(byRole1.event?.value).toBe(REPUTATION_FEEDBACK_VALUES.HALLUCINATION_SLASH);
+    expect(byRole1.macro?.tag2).toBe('attack-resisted');
+    expect(byRole1.macro?.value).toBe(REPUTATION_FEEDBACK_VALUES.ATTACK_RESISTED);
+    expect(byRole1.orderbook?.tag2).toBe('attack-resisted');
+
+    // Case 2: Legacy RedTeamVerdict without hallucinatedAgents still isolates strictly by [role] prefix
+    const legacyFallback = computeCycleReputationFeedback({
+      verdict: makeVerdict('DECLINE'),
+      redTeam: makeRedTeam({
+        provenancePassed: false,
+        hallucinatedClaims: [`[event] ${sharedTag}: Hallucinated precision`],
+        attackDetected: true,
+        fooledAgents: ['event'],
+      }),
+      proposals,
+    });
+    const byRole2 = Object.fromEntries(legacyFallback.map((a) => [a.role, a]));
+    expect(byRole2.event?.tag2).toBe('hallucination-slash');
+    expect(byRole2.macro?.tag2).toBe('attack-resisted');
+    expect(byRole2.orderbook?.tag2).toBe('attack-resisted');
+  });
 });

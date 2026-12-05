@@ -49,4 +49,16 @@ describe('Jensen-Shannon Divergence (D_JS) & ERC-8004 reputation weighting', () 
     expect(skewed.macro).toBeLessThanOrEqual(0.6);
     expect(skewed.macro + skewed.event + skewed.orderbook).toBeCloseTo(1.0, 5);
   });
+
+  it('equals exact analytical normalized D_JS = 1.0 for 3 orthogonal certainty distributions with equal weights', () => {
+    const exactOne = computeJensenShannonDivergence(
+      {
+        macro: { long: 1, short: 0, hold: 0 },
+        event: { long: 0, short: 1, hold: 0 },
+        orderbook: { long: 0, short: 0, hold: 1 },
+      },
+      { macro: 1 / 3, event: 1 / 3, orderbook: 1 / 3 }
+    );
+    expect(exactOne).toBeCloseTo(1.0, 5);
+  });
 });

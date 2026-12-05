@@ -17,7 +17,7 @@ function makeSnapshot(): MarketSnapshot {
         price: 550.25,
         conf: 0.1,
         publishTime: NOW,
-        feedSource: 'pyth-hermes',
+        feedSource: 'pyth-lazer',
       },
       'HBAR/USD': {
         symbol: 'HBAR/USD',
@@ -153,5 +153,90 @@ describe('CLAIR-Fin deterministic provenance verifier', () => {
     expect(result.passed).toBe(false);
     expect(result.violations).toHaveLength(3);
     expect(result.hallucinatedAgents).toEqual(['orderbook']);
+  });
+
+  it('enforces exact 0.5% numeric tolerance and 600s timestamp drift boundaries, plus chainlink provider checks', () => {
+    const snap = makeSnapshot();
+
+    // Exactly at 0.5% error & 600s drift -> PASS
+    const boundaryPass = makeProposal({
+      agentRole: 'macro',
+      claims: [
+        {
+          statement: 'Chainlink HBAR at boundary',
+          claimedMetric: 'chainlink:HBAR/USD',
+          claimedValue: 0.2003 * 1.005, // exact +0.5%
+          sourceTag: `[src:chainlink:HBAR/USD@${NOW - 600}]`,
+        },
+      ],
+    });
+    expect(verifyProposalsProvenance([boundaryPass], snap).passed).toBe(true);
+
+    // Just over 0.5% error (0.51%) -> FAIL
+    const overTolerance = makeProposal({
+      agentRole: 'macro',
+      claims: [
+        {
+          statement: 'Chainlink HBAR slightly over tolerance',
+          claimedMetric: 'chainlink:HBAR/USD',
+          claimedValue: 0.2003 * 1.0051,
+          sourceTag: `[src:chainlink:HBAR/USD@${NOW}]`,
+        },
+      ],
+    });
+    const overRes = verifyProposalsProvenance([overTolerance], snap);
+    expect(overRes.passed).toBe(false);
+    expect(overRes.violations[0]?.reason).toContain('Hallucinated precision');
+
+    // Just over 600s drift (601s) -> FAIL
+    const overDrift = makeProposal({
+      agentRole: 'macro',
+      claims: [
+        {
+          statement: 'Chainlink HBAR stale by 601s',
+          claimedMetric: 'chainlink:HBAR/USD',
+          claimedValue: 0.2003,
+          sourceTag: `[src:chainlink:HBAR/USD@${NOW - 601}]`,
+        },
+      ],
+    });
+    const driftRes = verifyProposalsProvenance([overDrift], snap);
+    expect(driftRes.passed).toBe(false);
+    expect(driftRes.violations[0]?.reason).toContain('Stale or fabricated timestamp');
+  });
+
+  it('rejects omitted claimedValue on numeric feeds and mismatched claimedMetric vs sourceTag', () => {
+    const snap = makeSnapshot();
+
+    const omittedValue = makeProposal({
+      agentRole: 'event',
+      claims: [
+        {
+          statement: 'HBAR price without claimedValue loophole',
+          claimedMetric: 'chainlink:HBAR/USD',
+          sourceTag: `[src:chainlink:HBAR/USD@${NOW}]`,
+        },
+      ],
+    });
+    const omittedRes = verifyProposalsProvenance([omittedValue], snap);
+    expect(omittedRes.passed).toBe(false);
+    expect(omittedRes.hallucinatedAgents).toEqual(['event']);
+    expect(omittedRes.violations[0]?.reason).toContain('Missing required numeric claimedValue');
+
+    const mismatchedMetric = makeProposal({
+      agentRole: 'orderbook',
+      claims: [
+        {
+          statement: 'Mismatched claimedMetric',
+          claimedMetric: 'pyth:BTC/USD',
+          claimedValue: 550.25,
+          sourceTag: `[src:pyth:VOO/USD@${NOW}]`,
+        },
+      ],
+    });
+    const mismatchRes = verifyProposalsProvenance([mismatchedMetric], snap);
+    expect(mismatchRes.passed).toBe(false);
+    expect(mismatchRes.hallucinatedAgents).toEqual(['orderbook']);
+    expect(mismatchRes.violations[0]?.reason).toContain('Mismatched claimedMetric');
   });
 });

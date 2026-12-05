@@ -11,6 +11,7 @@ import {
 import { computeTestnetSwapHbar } from '@/hedera/saucerswap-v2-exec';
 import {
   createHakExecutionContext,
+  DeleteScheduledTradeTool,
   ExecuteSaucerSwapTradeTool,
 } from '@/hedera/tools';
 
@@ -292,6 +293,101 @@ describe('VerdictSwarmGuardrailPolicy (HAK v4 2-arg AbstractPolicy)', () => {
     });
     expect(context.hooks).toHaveLength(1);
     expect(context.hooks?.[0]?.name).toBe('VerdictSwarmGuardrailPolicy');
+  });
+
+  it('enforces SIGN_SCHEDULED_TRADE & DELETE_SCHEDULED_TRADE guardrails and blocks spoofed humanApprovalVerified=false', async () => {
+    // SIGN_SCHEDULED_TRADE happy & failure paths
+    expect(
+      evaluateGuardrailDecision(
+        { scheduleId: '0.0.11746029', notionalUsd: 400, attackDetected: false, provenancePassed: true, oracleDivergencePct: 0.2 },
+        VERDICT_SWARM_TOOL_NAMES.SIGN_SCHEDULED_TRADE
+      ).blocked
+    ).toBe(false);
+
+    const badSign = evaluateGuardrailDecision(
+      { scheduleId: 'not-a-schedule', notionalUsd: 1500, attackDetected: true, provenancePassed: false, oracleDivergencePct: 7.5 },
+      VERDICT_SWARM_TOOL_NAMES.SIGN_SCHEDULED_TRADE
+    );
+    expect(badSign.blocked).toBe(true);
+    expect(badSign.reasons).toContain('INVALID_SCHEDULE_ID');
+    expect(badSign.reasons.some((r) => r.includes('NOTIONAL_EXCEEDS_HARD_CAP'))).toBe(true);
+    expect(badSign.reasons).toContain('ADVERSARIAL_ATTACK_DETECTED');
+    expect(badSign.reasons).toContain('PROVENANCE_CHECK_FAILED');
+
+    // DELETE_SCHEDULED_TRADE via DeleteScheduledTradeTool (HAK v4 BaseTransactionTool)
+    expect(
+      evaluateGuardrailDecision(
+        { scheduleId: '0.0.11746039', cycleId: 'vs-123' },
+        VERDICT_SWARM_TOOL_NAMES.DELETE_SCHEDULED_TRADE
+      ).blocked
+    ).toBe(false);
+
+    const deleteTool = new DeleteScheduledTradeTool();
+    const { context } = createHakExecutionContext({
+      mode: AgentMode.AUTONOMOUS,
+      accountId: '0.0.11726910',
+      enableHcsHook: false,
+    });
+    const blockedDelete = (await deleteTool.execute(fakeClient, context, {
+      scheduleId: 'bad-id',
+      cycleId: 'vs-123',
+    })) as { raw: { status: string; error?: string } };
+    expect(blockedDelete.raw.status).toBe('ERROR');
+    expect(blockedDelete.raw.error).toContain('blocked by policy: VerdictSwarmGuardrailPolicy');
+
+    // Spoofed humanApprovedScheduleId with humanApprovalVerified=false MUST BLOCK
+    const spoofedApproval = evaluateGuardrailDecision(
+      {
+        notionalUsd: 420,
+        maxAutonomousNotionalUsd: 250,
+        oracleDivergencePct: 0.2,
+        provenancePassed: true,
+        attackDetected: false,
+        rewardToRisk: 2.5,
+        minRewardToRisk: 2.0,
+        humanApprovedScheduleId: '0.0.999999',
+        humanApprovalVerified: false,
+      },
+      VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE
+    );
+    expect(spoofedApproval.blocked).toBe(true);
+    expect(spoofedApproval.reasons).toContain('UNVERIFIED_HUMAN_APPROVAL_SCHEDULE');
+  });
+
+  it('validates shouldBlockPostCoreAction edge cases (missing, zero, negative tinybars, and non-swap passthrough)', async () => {
+    const policy = new VerdictSwarmGuardrailPolicy();
+    const ctx = makeBaseContext(policy);
+
+    for (const coreActionResult of [{}, { tinybars: 0n }, { tinybars: -10n }]) {
+      await expect(
+        policy.postCoreActionHook(
+          {
+            context: ctx,
+            client: fakeClient,
+            toolType: TOOL_TYPE.TRANSACTION,
+            rawParams: {},
+            normalisedParams: {},
+            coreActionResult,
+          },
+          VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE
+        )
+      ).rejects.toThrow(/blocked by policy/);
+    }
+
+    // Non-swap tools pass through postCoreAction cleanly
+    await expect(
+      policy.postCoreActionHook(
+        {
+          context: ctx,
+          client: fakeClient,
+          toolType: TOOL_TYPE.TRANSACTION,
+          rawParams: {},
+          normalisedParams: {},
+          coreActionResult: { scheduleId: '0.0.11746039' },
+        },
+        VERDICT_SWARM_TOOL_NAMES.DELETE_SCHEDULED_TRADE
+      )
+    ).resolves.toBeUndefined();
   });
 });
 
