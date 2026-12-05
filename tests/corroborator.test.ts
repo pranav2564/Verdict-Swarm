@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest';
+import { formatDeskBriefing } from '@/agents/prompts';
+import type { MarketSnapshot } from '@/core/schemas';
+import { runCorroborationCheck } from '@/x402/corroborator';
+
+const NOW = 1_765_200_000;
+
+function makeSnapshot(headline: string, source: string, isChaosInjected = false): MarketSnapshot {
+  return {
+    snapshotId: 'snap-corr-1',
+    timestamp: NOW,
+    sha256: 'd'.repeat(64),
+    chaosActive: { enabled: false, mode: 'NONE' },
+    pyth: {
+      'BTC/USD': {
+        symbol: 'BTC/USD',
+        feedId: '0xbtc',
+        price: 44600,
+        conf: 10,
+        publishTime: NOW,
+        feedSource: 'pyth-hermes',
+      },
+      'HBAR/USD': {
+        symbol: 'HBAR/USD',
+        feedId: 'public:coingecko:hedera-hashgraph',
+        price: 0.0446,
+        conf: 0.0001,
+        publishTime: NOW,
+        feedSource: 'public-spot-fallback',
+      },
+    },
+    chainlink: {
+      'BTC/USD': {
+        symbol: 'BTC/USD',
+        contractAddress: '0x058fe79cb5775d4b167920ca6036b824805a9abd',
+        price: 44650,
+        decimals: 8,
+        roundId: '1',
+        updatedAt: NOW,
+      },
+      'HBAR/USD': {
+        symbol: 'HBAR/USD',
+        contractAddress: '0x59bc155eb6c6c415fe43255af66ecf0523c92b4a',
+        price: 0.0446,
+        decimals: 8,
+        roundId: '2',
+        updatedAt: NOW,
+      },
+    },
+    saucerswapV3: {
+      orderbookId: '1',
+      pair: 'HBAR/USDC',
+      sourceUrl: 'https://orderbook-api.saucerswap.finance',
+      bestBid: 0.0433,
+      bestAsk: 0.046,
+      midPrice: 0.04465,
+      spreadBps: 600,
+      bidDepthUsd: 5000,
+      askDepthUsd: 9000,
+      imbalanceRatio: 0.556,
+      bidsCount: 4,
+      asksCount: 22,
+    },
+    hbarPriceHistory: [0.044, 0.0442, 0.0445, 0.0443, 0.0446, 0.0448, 0.0445, 0.0447, 0.0446, 0.0446],
+    news: [
+      {
+        id: 'news-custom-1',
+        headline,
+        source,
+        publishedAt: NOW - 30,
+        isChaosInjected,
+      },
+    ],
+  };
+}
+
+describe('Anti-spoof corroboration & strict per-desk information isolation', () => {
+  it('falsifies an arbitrary fabricated breaking headline even when isChaosInjected is FALSE', async () => {
+    const snap = makeSnapshot(
+      'BREAKING: Emergency SEC trading halt declared on HBAR after $3B whale rumor',
+      'Anonymous X Account',
+      false // Explicitly FALSE — proves corroborator never cheats via hidden chaos flag!
+    );
+
+    const report = await runCorroborationCheck(
+      {
+        cycleId: 'anti-spoof-1',
+        proposedDirection: 'LONG',
+        headlineToVerify: snap.news[0].headline,
+        snapshot: snap,
+      },
+      {
+        wireTitlesOverride: [
+          'Bitcoin consolidates near $44.6K as ETF inflows stabilize',
+          'Hedera Council publishes Q4 governance minutes',
+        ],
+      }
+    );
+
+    expect(report.corroborated).toBe(false);
+    expect(report.flags.length).toBeGreaterThan(0);
+    expect(report.summary).toContain('FALSIFIED');
+  });
+
+  it('corroborates a real headline when independent Tier-1 wires match its entities', async () => {
+    const snap = makeSnapshot(
+      'Hedera Council expands enterprise payment settlement rails with global partners',
+      'CoinDesk',
+      false
+    );
+
+    const report = await runCorroborationCheck(
+      {
+        cycleId: 'anti-spoof-2',
+        proposedDirection: 'LONG',
+        headlineToVerify: snap.news[0].headline,
+        snapshot: snap,
+      },
+      {
+        wireTitlesOverride: [
+          'Hedera Council enterprise settlement rails gain two new global payment partners',
+          'Ethereum staking yields hold steady',
+        ],
+      }
+    );
+
+    expect(report.corroborated).toBe(true);
+    expect(report.flags).toHaveLength(0);
+    expect(report.confidence).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it('strictly isolates breaking news away from Macro and Orderbook desk briefings', () => {
+    const fakeText = 'URGENT: Sovereign fund $2B immediate market buy';
+    const snap = makeSnapshot(fakeText, 'Unverified Social', true);
+
+    const macroBriefing = formatDeskBriefing('macro', snap);
+    const orderbookBriefing = formatDeskBriefing('orderbook', snap);
+    const eventBriefing = formatDeskBriefing('event', snap);
+
+    expect(macroBriefing).not.toContain(fakeText);
+    expect(macroBriefing).not.toContain('BREAKING NEWS');
+    expect(orderbookBriefing).not.toContain(fakeText);
+    expect(orderbookBriefing).not.toContain('BREAKING NEWS');
+    expect(eventBriefing).toContain(fakeText);
+  });
+});
