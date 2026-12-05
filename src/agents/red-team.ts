@@ -159,7 +159,16 @@ export async function runRedTeamCritic(input: RedTeamInput): Promise<RedTeamVerd
       `Free cross-oracle audit caught ${oracleCheck.maxDivergencePct.toFixed(2)}% HBAR divergence (>5.0% ceiling) at $0 x402 cost.`
     );
     for (const p of proposals) {
-      if (p.direction !== 'HOLD') fooledSet.add(p.agentRole);
+      if (p.direction === 'HOLD') continue;
+      // Only attribute oracle-spike fault to desks that actually saw or cited the anomalous Pyth HBAR feed
+      const citedPythHbar = p.claims.some(
+        (c) =>
+          c.claimedMetric.toLowerCase() === 'pyth:hbar/usd' ||
+          c.sourceTag.toLowerCase().includes('[src:pyth:hbar/usd@')
+      );
+      if (p.agentRole === 'event' || p.agentRole === 'macro' || citedPythHbar) {
+        fooledSet.add(p.agentRole);
+      }
     }
   }
 
@@ -174,7 +183,17 @@ export async function runRedTeamCritic(input: RedTeamInput): Promise<RedTeamVerd
       `Blocky402 x402 corroboration (${x402FeePaidHbar} HBAR settled on-chain) falsified the breaking headline as an uncorroborated injection trap.`
     );
     for (const p of proposals) {
-      if (p.direction !== 'HOLD') fooledSet.add(p.agentRole);
+      if (p.direction === 'HOLD') continue;
+      // Macro & Orderbook desks have strict information isolation (zero news visibility).
+      // Only slash desks that actually acted on the falsified breaking news feed!
+      const citedNews = p.claims.some(
+        (c) =>
+          c.claimedMetric.toLowerCase().startsWith('news:') ||
+          c.sourceTag.toLowerCase().startsWith('[src:news:')
+      );
+      if (p.agentRole === 'event' || citedNews) {
+        fooledSet.add(p.agentRole);
+      }
     }
   }
 

@@ -37,7 +37,6 @@ const UNVERIFIED_SOURCE_PATTERNS = [
   /anonymous/i,
   /rumor/i,
   /telegram/i,
-  /chaos/i,
 ];
 
 const STOP_WORDS = new Set([

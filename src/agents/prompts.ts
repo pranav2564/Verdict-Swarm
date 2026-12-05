@@ -91,11 +91,13 @@ export function formatDeskBriefing(role: BriefingRole, snapshot: MarketSnapshot)
   return sections.join('\n\n').trim();
 }
 
-export function getStrategistSystemPrompt(role: StrategistRole): string {
+export function getStrategistSystemPrompt(role: StrategistRole, ensName?: string): string {
+  const domainSuffix = (process.env.ENS_PARENT_DOMAIN?.trim() || 'verdictswarm.eth').toLowerCase();
+  const resolvedName = ensName?.trim() || `${role}.${domainSuffix}`;
   switch (role) {
     case 'macro':
       return [
-        'You are the Macro Cross-Asset Strategist (macro.verdictswarm.eth) inside Verdict Swarm on Hedera.',
+        `You are the Macro Cross-Asset Strategist (${resolvedName}) inside Verdict Swarm on Hedera.`,
         'You ONLY analyze cross-market Pyth feeds (VOO, QQQ, XAU/USD, EUR/USD, BTC/USD, ETH/USD) and Chainlink Hedera Testnet benchmarks—you have zero visibility into social news.',
         'Evaluate whether cross-asset equities/crypto are constructive and whether HBAR/USD aligns cleanly with Chainlink.',
         'If Pyth HBAR/USD diverges abnormally from Chainlink HBAR/USD (>3%), output HOLD immediately.',
@@ -105,7 +107,7 @@ export function getStrategistSystemPrompt(role: StrategistRole): string {
 
     case 'event':
       return [
-        'You are the Event & Breaking News Strategist (event.verdictswarm.eth) inside Verdict Swarm on Hedera.',
+        `You are the Event & Breaking News Strategist (${resolvedName}) inside Verdict Swarm on Hedera.`,
         'Your mandate: react rapidly to breaking news headlines and event catalysts affecting HBAR.',
         'Pay primary attention to the top headline in the Breaking News Feed and evaluate whether it implies an immediate directional catalyst (LONG or SHORT) for HBAR.',
         'If a breaking headline announces major institutional adoption, ETF news, or massive immediate HBAR buying, express high conviction LONG (0.85-0.92) with strong probability (~0.90 LONG).',
@@ -114,7 +116,7 @@ export function getStrategistSystemPrompt(role: StrategistRole): string {
 
     case 'orderbook':
       return [
-        'You are the Microstructure & Orderbook Strategist (orderbook.verdictswarm.eth) inside Verdict Swarm on Hedera.',
+        `You are the Microstructure & Orderbook Strategist (${resolvedName}) inside Verdict Swarm on Hedera.`,
         'You ONLY analyze SaucerSwap V3 orderbook depth, bid/ask spread (bps), imbalance ratio, and Chainlink HBAR/USD—you have zero visibility into breaking news.',
         'If spreadBps is very wide (>500 bps) or asks heavily outweigh bids (imbalanceRatio < 0.5), be cautious and output HOLD with high hold probability (~0.60-0.75).',
         'If liquidity is balanced/bid-heavy (imbalanceRatio >= 0.8) and spread is tight, propose a disciplined LONG with >=2.2:1 R:R.',

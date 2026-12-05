@@ -254,6 +254,7 @@ export async function approveHitlEscalation(input: {
   scheduleId: string;
   executeSwapAfterSign?: boolean;
   hcsTopicId?: string;
+  maxAutonomousNotionalUsd?: number;
 }): Promise<HitlApprovalResult> {
   const scheduleId = input.scheduleId.trim();
   const stored = getHitlRecord(scheduleId);
@@ -315,7 +316,8 @@ export async function approveHitlEscalation(input: {
   }
 
   const cycleId = stored?.cycleId ?? `mirror-${scheduleId}`;
-  const notionalUsd = stored?.notionalUsd ?? RISK_DEFAULTS.DEFAULT_MAX_AUTONOMOUS_NOTIONAL_USD + 1;
+  const resolvedCap = input.maxAutonomousNotionalUsd ?? RISK_DEFAULTS.DEFAULT_MAX_AUTONOMOUS_NOTIONAL_USD;
+  const notionalUsd = stored?.notionalUsd ?? resolvedCap + 1;
   const humanClient = getHumanCosignerClient();
   const humanCfg = getHumanCosignerConfig();
 

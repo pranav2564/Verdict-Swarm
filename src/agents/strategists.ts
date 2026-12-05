@@ -152,7 +152,7 @@ async function runSingleStrategist(
     const { output: object } = await generateText({
       model: google(modelName),
       output: Output.object({ schema: LlmProposalSchema }),
-      system: getStrategistSystemPrompt(role),
+      system: getStrategistSystemPrompt(role, identity.ensName),
       prompt: `${briefing}\n\nProduce your independent ${role.toUpperCase()} desk trading proposal for HBAR/USD in JSON.`,
       temperature: 0.2,
     });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { resolveEnsGovernancePolicy } from '@/ens/resolver';
 import { rejectHitlEscalation } from '@/hedera/hitl';
 
 export const dynamic = 'force-dynamic';
@@ -24,15 +25,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const ensPolicy = await resolveEnsGovernancePolicy();
+
     const result = await rejectHitlEscalation({
       scheduleId: parsed.data.scheduleId,
       reason: parsed.data.reason,
+      hcsTopicId: ensPolicy.hcsTopicId,
     });
 
     return NextResponse.json(
       {
         ok: result.rejected,
         result,
+        ensPolicy,
       },
       { status: result.rejected ? 200 : 422 }
     );

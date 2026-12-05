@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDeskBriefing } from '@/agents/prompts';
+import { formatDeskBriefing, getStrategistSystemPrompt } from '@/agents/prompts';
 import type { MarketSnapshot } from '@/core/schemas';
 import { runCorroborationCheck } from '@/x402/corroborator';
 
@@ -142,5 +142,37 @@ describe('Anti-spoof corroboration & strict per-desk information isolation', () 
     expect(orderbookBriefing).not.toContain(fakeText);
     expect(orderbookBriefing).not.toContain('BREAKING NEWS');
     expect(eventBriefing).toContain(fakeText);
+  });
+
+  it('falsifies extraordinary headline from neutral source purely via Tier-1 wire mismatch (no /chaos/i shortcut)', async () => {
+    const snap = makeSnapshot(
+      'BREAKING: Sovereign fund commits $4B immediate market buy on HBAR',
+      'Random Crypto Blog',
+      false
+    );
+
+    const report = await runCorroborationCheck(
+      {
+        cycleId: 'anti-spoof-neutral-source',
+        proposedDirection: 'LONG',
+        headlineToVerify: snap.news[0].headline,
+        snapshot: snap,
+      },
+      {
+        wireTitlesOverride: [
+          'Bitcoin steadies as equity futures edge higher',
+          'Hedera ecosystem publishes developer tooling update',
+        ],
+      }
+    );
+
+    expect(report.corroborated).toBe(false);
+    expect(report.flags).toContain('EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES');
+  });
+
+  it('interpolates dynamic ENSv2 agent subnames into strategist system prompts (zero hardcoded domain)', () => {
+    const prompt = getStrategistSystemPrompt('macro', 'macro.custom-treasury.eth');
+    expect(prompt).toContain('macro.custom-treasury.eth');
+    expect(prompt).not.toContain('macro.verdictswarm.eth');
   });
 });

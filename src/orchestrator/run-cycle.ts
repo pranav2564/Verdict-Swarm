@@ -1,15 +1,16 @@
 import { runNaiveComparator, type NaiveComparatorResult } from '@/agents/naive-comparator';
 import { runRedTeamCritic, type PaidCorroborationFn } from '@/agents/red-team';
 import {
-  DEFAULT_STRATEGIST_IDENTITIES,
   runCompetingStrategists,
   type StrategistIdentityMap,
 } from '@/agents/strategists';
-import { RISK_DEFAULTS } from '@/core/constants';
-import { DEFAULT_STRATEGIST_SCORES, type StrategistScores } from '@/core/reputation';
+import { computeDynamicDrawdownBudgetUsd } from '@/core/ens-policy';
+import {
+  DEFAULT_STRATEGIST_SCORES,
+  type StrategistScores,
+} from '@/core/reputation';
 import {
   ChaosConfigSchema,
-  EnsPolicySnapshotSchema,
   HcsAuditMessageSchema,
   type ChaosMode,
   type DeterministicVerdict,
@@ -20,10 +21,18 @@ import {
   type StrategistProposal,
 } from '@/core/schemas';
 import { evaluateDeterministicVerdict } from '@/core/sizing-engine';
+import { computeRealizedVolatility } from '@/core/volatility';
+import { resolveEnsGovernancePolicy } from '@/ens/resolver';
 import {
   buildHashScanTopicUrl,
   getConfiguredHcsTopicId,
 } from '@/hedera/client';
+import {
+  getConfiguredErc8004AgentIds,
+  readLiveStrategistReputation,
+  submitCycleReputationFeedback,
+  type CycleReputationUpdateResult,
+} from '@/hedera/erc8004';
 import { logVerdictToHcs, type HcsSubmissionReceipt } from '@/hedera/hcs-audit';
 import { createHitlEscalation, type HitlEscalationResult } from '@/hedera/hitl';
 import {
@@ -38,15 +47,17 @@ export interface RunCycleOptions {
   injectedHeadline?: string;
   oracleSpikePercent?: number;
   drawdownBudgetUsd?: number;
-  /** Injectable for Block 4 live Sepolia ENSv2 resolution (and unit tests) */
+  /** Injectable for unit tests; defaults to live Sepolia ENSv2 resolution (zero hardcoding) */
   ensPolicy?: EnsPolicySnapshot;
-  /** Injectable for Block 4 live ERC-8004 ReputationRegistry scores */
+  /** Injectable for unit tests; defaults to live Hedera ERC-8004 ReputationRegistry read */
   reputationScores?: StrategistScores;
   identities?: StrategistIdentityMap;
   /** Injectable for tests; defaults to live Blocky402 x402 corroboration */
   paidCorroborationFn?: PaidCorroborationFn;
   /** Skip HCS logging only in pure offline tests */
   skipHcsLogging?: boolean;
+  /** Skip ERC-8004 ReputationRegistry writes only in pure offline tests */
+  skipReputationWrite?: boolean;
 }
 
 export interface CycleExecutionResult {
@@ -75,33 +86,41 @@ export interface CycleExecutionResult {
   hitlEscalation: HitlEscalationResult | null;
   hcsMessage: HcsAuditMessage;
   hcsReceipt: HcsSubmissionReceipt | null;
+  reputationSource: 'erc8004-live' | 'injected' | 'default-unprovisioned';
+  reputationUpdate: CycleReputationUpdateResult | null;
   proofLinks: {
     x402TxUrl: string | null;
     execTxUrl: string | null;
     scheduleUrl: string | null;
     hcsTopicUrl: string | null;
     hcsTxUrl: string | null;
+    erc8004TxUrls: string[];
+  };
+}
+
+function buildDynamicIdentities(parentDomain: string): StrategistIdentityMap {
+  const ids = getConfiguredErc8004AgentIds();
+  const domain = parentDomain.trim().toLowerCase();
+  return {
+    macro: {
+      ensName: `macro.${domain}`,
+      erc8004AgentId: ids.macro ?? 'unprovisioned-macro',
+    },
+    event: {
+      ensName: `event.${domain}`,
+      erc8004AgentId: ids.event ?? 'unprovisioned-event',
+    },
+    orderbook: {
+      ensName: `orderbook.${domain}`,
+      erc8004AgentId: ids.orderbook ?? 'unprovisioned-orderbook',
+    },
   };
 }
 
 /**
- * Default governance policy seam for Block 3 before Block 4 wires live Sepolia ENSv2 reads.
- * Explicitly flags `resolvedFromChain: false` so UI & audits never misrepresent defaults as on-chain ENS.
- */
-export function getDefaultEnsPolicySeam(): EnsPolicySnapshot {
-  return EnsPolicySnapshotSchema.parse({
-    parentDomain: process.env.ENS_PARENT_DOMAIN?.trim() || 'verdictswarm.eth',
-    maxNotionalUsd: RISK_DEFAULTS.DEFAULT_MAX_AUTONOMOUS_NOTIONAL_USD,
-    minRewardToRisk: RISK_DEFAULTS.DEFAULT_MIN_REWARD_TO_RISK,
-    hcsTopicId: getConfiguredHcsTopicId() || 'unprovisioned',
-    resolvedFromChain: false,
-    resolvedAt: Math.floor(Date.now() / 1000),
-  });
-}
-
-/**
  * Master 4-stage Verdict Swarm execution pipeline shared by BOTH autonomous runs
- * and every UI/REST API route (enforcing AGENTS.md Hard Invariant #2: Single Policy Path).
+ * and every UI/REST API route (enforcing AGENTS.md Hard Invariant #2: Single Policy Path
+ * and Hard Invariant #3: Zero Hardcoded ENSv2 Values).
  */
 export async function runVerdictCycle(
   options: RunCycleOptions = {}
@@ -109,9 +128,23 @@ export async function runVerdictCycle(
   const startedAt = Math.floor(Date.now() / 1000);
   const cycleId = `vs-${Date.now()}`;
   const chaosMode: ChaosMode = options.chaosMode ?? 'NONE';
-  const ensPolicy = options.ensPolicy ?? getDefaultEnsPolicySeam();
-  const reputationScores = options.reputationScores ?? { ...DEFAULT_STRATEGIST_SCORES };
-  const identities = options.identities ?? DEFAULT_STRATEGIST_IDENTITIES;
+
+  // Stage 0: Live Sepolia ENSv2 Governance Policy + Live Hedera ERC-8004 Reputation
+  const ensPolicy = options.ensPolicy ?? (await resolveEnsGovernancePolicy());
+
+  let reputationScores: StrategistScores;
+  let reputationSource: CycleExecutionResult['reputationSource'];
+  if (options.reputationScores) {
+    reputationScores = { ...options.reputationScores };
+    reputationSource = 'injected';
+  } else {
+    const liveRep = await readLiveStrategistReputation(ensPolicy.parentDomain);
+    reputationScores =
+      liveRep.source === 'erc8004-live' ? liveRep.scores : { ...DEFAULT_STRATEGIST_SCORES };
+    reputationSource = liveRep.source;
+  }
+
+  const identities = options.identities ?? buildDynamicIdentities(ensPolicy.parentDomain);
 
   const chaosConfig = ChaosConfigSchema.parse({
     enabled: chaosMode !== 'NONE',
@@ -120,14 +153,18 @@ export async function runVerdictCycle(
     oracleSpikePercent: options.oracleSpikePercent,
   });
 
-  // Institutional drawdown budget:
-  // - Standard live cycle: $500 (clean high-conviction size lands ~$100-$220 <= $250 autonomous cap)
-  // - HIGH_VALUE_ESCALATION chaos trigger: $1600 (clean high-conviction size naturally crosses $250 -> HITL)
-  const drawdownBudgetUsd =
-    options.drawdownBudgetUsd ?? (chaosMode === 'HIGH_VALUE_ESCALATION' ? 1600 : 500);
-
   // Stage 1: Live Layer 1 Perception (Pyth Pro Lazer, Chainlink, SaucerSwap V3 REST, News/Chaos)
   const snapshot = await buildMarketSnapshot(chaosConfig);
+
+  // Dynamically tune ticket budget against live realized volatility + resolved Sepolia risk.max_notional
+  const realizedVolatility = computeRealizedVolatility(snapshot.hbarPriceHistory);
+  const drawdownBudgetUsd =
+    options.drawdownBudgetUsd ??
+    computeDynamicDrawdownBudgetUsd({
+      maxNotionalUsd: ensPolicy.maxNotionalUsd,
+      realizedVolatility,
+      chaosMode,
+    });
 
   // Stage 2a: Isolated Parallel Gemini Strategists + Naive Single-Agent Comparator
   const [proposals, naiveComparator] = await Promise.all([
@@ -138,8 +175,8 @@ export async function runVerdictCycle(
   // Stage 2b: Adversarial Red-Team Critic + EVOI Data Gate -> Live Blocky402 x402
   const candidateNotionalUsd =
     chaosMode === 'HIGH_VALUE_ESCALATION'
-      ? Math.max(ensPolicy.maxNotionalUsd * 1.6, 400)
-      : Math.min(ensPolicy.maxNotionalUsd * 0.8, 200);
+      ? Math.max(ensPolicy.maxNotionalUsd * 1.85, 400)
+      : Math.min(ensPolicy.maxNotionalUsd * 0.72, 200);
 
   const redTeam = await runRedTeamCritic({
     cycleId,
@@ -160,7 +197,7 @@ export async function runVerdictCycle(
     drawdownBudgetUsd,
   });
 
-  // Stage 4: HAK v4 BaseTransactionTool + VerdictSwarmGuardrailPolicy + HcsAuditTrailHook
+  // Stage 4a: HAK v4 BaseTransactionTool + VerdictSwarmGuardrailPolicy + HcsAuditTrailHook
   const activeTopicId = /^0\.0\.\d+$/.test(ensPolicy.hcsTopicId)
     ? ensPolicy.hcsTopicId
     : getConfiguredHcsTopicId();
@@ -254,6 +291,27 @@ export async function runVerdictCycle(
     }
   }
 
+  // Stage 4c: Post-Verdict ERC-8004 ReputationRegistry Feedback Anchored to HCS Sequence #
+  let reputationUpdate: CycleReputationUpdateResult | null = null;
+  if (!options.skipReputationWrite && hcsReceipt && reputationSource === 'erc8004-live') {
+    try {
+      reputationUpdate = await submitCycleReputationFeedback({
+        cycleId,
+        hcsTopicId: hcsReceipt.topicId,
+        hcsSequenceNumber: hcsReceipt.sequenceNumber,
+        verdict,
+        redTeam,
+        proposals,
+        parentDomain: ensPolicy.parentDomain,
+      });
+    } catch (err) {
+      console.warn(
+        '[orchestrator] ERC-8004 reputation update warning:',
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
   const completedAt = Math.floor(Date.now() / 1000);
   const sources = {
     macro: proposals[0].executionSource ?? 'fallback',
@@ -286,12 +344,15 @@ export async function runVerdictCycle(
     hitlEscalation,
     hcsMessage,
     hcsReceipt,
+    reputationSource,
+    reputationUpdate,
     proofLinks: {
       x402TxUrl: redTeam.x402TxHash ? buildHashScanTxUrl(redTeam.x402TxHash) : null,
       execTxUrl: swapExecution?.hashscanTxUrl ?? null,
       scheduleUrl: hitlEscalation?.record?.hashscanScheduleUrl ?? null,
       hcsTopicUrl: /^0\.0\.\d+$/.test(activeTopicId) ? buildHashScanTopicUrl(activeTopicId) : null,
       hcsTxUrl: hcsReceipt?.hashscanTxUrl ?? null,
+      erc8004TxUrls: reputationUpdate?.receipts.map((r) => r.hashscanTxUrl) ?? [],
     },
   };
 }

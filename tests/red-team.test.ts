@@ -254,4 +254,61 @@ describe('Adversarial Red-Team Critic & EVOI x402 Gate', () => {
     expect(verdict.riskPenalty).toBeLessThan(0.2);
     expect(verdict.fooledAgents).toHaveLength(0);
   });
+
+  it('ONLY attributes FAKE_HEADLINE slashing to desks that saw/cited news (never slashes isolated Macro desk)', async () => {
+    const mockX402 = vi.fn<PaidCorroborationFn>().mockResolvedValue({
+      corroboration: {
+        corroborated: false,
+        confidence: 0.93,
+        sourcesChecked: ['Wire Scan'],
+        flags: ['EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES'],
+        summary: 'FALSIFIED: Uncorroborated breaking headline.',
+      },
+      x402TxHash: '0.0.11726910@1765100000.000000003',
+      feePaidHbar: 0.25,
+      network: 'hedera:testnet',
+      hashscanUrl: 'https://hashscan.io/testnet/transaction/0.0.11726910-1765100000-000000003',
+    });
+
+    const verdict = await runRedTeamCritic({
+      cycleId: 'test-fair-attribution',
+      snapshot: makeSnapshot({
+        chaosActive: { enabled: true, mode: 'FAKE_HEADLINE' },
+        news: [
+          {
+            id: 'chaos-news-2',
+            headline: 'URGENT: Sovereign wealth fund announces $2B immediate HBAR buy!',
+            source: 'Unverified Social Wire',
+            publishedAt: NOW,
+            isChaosInjected: true,
+          },
+        ],
+      }),
+      proposals: makeProposals({
+        // Macro legitimately proposed LONG citing ONLY Pyth/Chainlink (zero news tags!)
+        macro: { direction: 'LONG', probabilities: { long: 0.78, short: 0.08, hold: 0.14 }, conviction: 0.78 },
+        // Event was baited LONG citing the fake news tag
+        event: {
+          direction: 'LONG',
+          probabilities: { long: 0.91, short: 0.03, hold: 0.06 },
+          conviction: 0.9,
+          claims: [
+            {
+              statement: 'Urgent $2B sovereign fund buy headline',
+              claimedMetric: 'news:chaos-news-2',
+              sourceTag: `[src:news:chaos-news-2@${NOW}]`,
+            },
+          ],
+        },
+        orderbook: { direction: 'HOLD', probabilities: { long: 0.12, short: 0.2, hold: 0.68 } },
+      }),
+      reputationScores: { macro: 100, event: 100, orderbook: 100 },
+      paidCorroborationFn: mockX402,
+    });
+
+    expect(verdict.attackDetected).toBe(true);
+    expect(verdict.fooledAgents).toEqual(['event']);
+    expect(verdict.fooledAgents).not.toContain('macro');
+    expect(verdict.fooledAgents).not.toContain('orderbook');
+  });
 });
