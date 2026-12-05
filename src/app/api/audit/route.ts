@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { EnsPolicySnapshot } from '@/core/schemas';
 import { resolveEnsGovernancePolicy } from '@/ens/resolver';
 import { buildHashScanTopicUrl, getConfiguredHcsTopicId } from '@/hedera/client';
 import { readLiveStrategistReputation } from '@/hedera/erc8004';
 import { fetchHcsAuditStream } from '@/hedera/hcs-audit';
-import { listHitlRecords } from '@/hedera/hitl-store';
+import { hydrateHitlQueueFromChain } from '@/hedera/hitl';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,41 +19,40 @@ export async function GET(request: NextRequest) {
     let topicId = queryTopicId;
     let topicSource: 'query' | 'ensv2-sepolia' | 'env' = 'query';
     let parentDomain = process.env.ENS_PARENT_DOMAIN?.trim() || 'verdictswarm.eth';
+    let ensPolicy: EnsPolicySnapshot | null = null;
 
-    if (!topicId) {
-      try {
-        const ensPolicy = await resolveEnsGovernancePolicy();
+    try {
+      ensPolicy = await resolveEnsGovernancePolicy();
+      parentDomain = ensPolicy.parentDomain;
+      if (!topicId) {
         topicId = ensPolicy.hcsTopicId;
-        parentDomain = ensPolicy.parentDomain;
         topicSource = 'ensv2-sepolia';
-      } catch {
+      }
+    } catch {
+      if (!topicId) {
         topicId = getConfiguredHcsTopicId();
         topicSource = 'env';
       }
     }
 
-    const hitlQueue = listHitlRecords();
-    const liveReputation = await readLiveStrategistReputation(parentDomain);
+    const hasValidTopic = Boolean(topicId && /^0\.0\.\d+$/.test(topicId));
+    const [liveReputation, auditStream] = await Promise.all([
+      readLiveStrategistReputation(parentDomain),
+      hasValidTopic ? fetchHcsAuditStream(topicId, limit) : Promise.resolve(null),
+    ]);
 
-    if (!topicId || !/^0\.0\.\d+$/.test(topicId)) {
-      return NextResponse.json({
-        ok: true,
-        topicId: null,
-        topicSource,
-        hashscanTopicUrl: null,
-        auditStream: null,
-        hitlQueue,
-        reputation: liveReputation,
-      });
-    }
-
-    const auditStream = await fetchHcsAuditStream(topicId, limit);
+    const hitlQueue = await hydrateHitlQueueFromChain({
+      auditStream,
+      hcsTopicId: hasValidTopic ? topicId : undefined,
+      ensPolicy,
+      limit,
+    });
 
     return NextResponse.json({
       ok: true,
-      topicId,
+      topicId: hasValidTopic ? topicId : null,
       topicSource,
-      hashscanTopicUrl: buildHashScanTopicUrl(topicId),
+      hashscanTopicUrl: hasValidTopic ? buildHashScanTopicUrl(topicId) : null,
       auditStream,
       hitlQueue,
       reputation: liveReputation,

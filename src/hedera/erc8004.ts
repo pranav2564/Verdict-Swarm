@@ -13,6 +13,7 @@ import {
   type Hex,
 } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
+import { resolveAppBaseUrl } from '@/core/app-url';
 import {
   computeCycleReputationFeedback,
   DEFAULT_STRATEGIST_SCORES,
@@ -317,7 +318,10 @@ export async function deriveAgentHcs14Uaid(
   agentId: string,
   parentDomain: string = process.env.ENS_PARENT_DOMAIN?.trim() || 'verdictswarm.eth'
 ): Promise<string> {
-  const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim() || '0.0.11726910';
+  const operatorId = process.env.HEDERA_ACCOUNT_ID?.trim();
+  if (!operatorId || !/^0\.0\.\d+$/.test(operatorId)) {
+    throw new Error('Missing or invalid HEDERA_ACCOUNT_ID required to derive HCS-14 UAID');
+  }
   const nativeId = `hedera:testnet:${operatorId}`;
   const ensSubname = `${role}.${parentDomain.trim().toLowerCase()}`;
 
@@ -717,7 +721,7 @@ export async function submitCycleReputationFeedback(input: {
   const reputationRegistry = getErc8004ReputationRegistryAddress();
   const topicId = input.hcsTopicId || getConfiguredHcsTopicId() || '0.0.0';
   const hcsAnchorUri = `hcs://${topicId}/${input.hcsSequenceNumber}`;
-  const endpoint = `${(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '')}/api/cycle/run`;
+  const endpoint = `${resolveAppBaseUrl()}/api/cycle/run`;
 
   const assessments = computeCycleReputationFeedback({
     verdict: input.verdict,

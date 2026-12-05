@@ -25,6 +25,7 @@ import { computeRealizedVolatility } from '@/core/volatility';
 import { resolveEnsGovernancePolicy } from '@/ens/resolver';
 import {
   buildHashScanTopicUrl,
+  buildHashScanTxUrl,
   getConfiguredHcsTopicId,
 } from '@/hedera/client';
 import {
@@ -40,7 +41,16 @@ import {
   type GuardedSwapExecutionResult,
 } from '@/hedera/tools';
 import { buildMarketSnapshot } from '@/perception/snapshot';
-import { buildHashScanTxUrl } from '@/x402/blocky402-client';
+
+export type CycleStageKey = 'ens' | 'snapshot' | 'desks' | 'redteam' | 'math' | 'settlement';
+
+export interface CycleProgressEvent {
+  stageIndex: 0 | 1 | 2 | 3 | 4 | 5;
+  stageKey: CycleStageKey;
+  status: 'started' | 'completed';
+  detail?: string;
+  elapsedMs: number;
+}
 
 export interface RunCycleOptions {
   chaosMode?: ChaosMode;
@@ -58,6 +68,8 @@ export interface RunCycleOptions {
   skipHcsLogging?: boolean;
   /** Skip ERC-8004 ReputationRegistry writes only in pure offline tests */
   skipReputationWrite?: boolean;
+  /** Optional real-time SSE stage progress hook */
+  onProgress?: (event: CycleProgressEvent) => void;
 }
 
 export interface CycleExecutionResult {
@@ -125,11 +137,32 @@ function buildDynamicIdentities(parentDomain: string): StrategistIdentityMap {
 export async function runVerdictCycle(
   options: RunCycleOptions = {}
 ): Promise<CycleExecutionResult> {
-  const startedAt = Math.floor(Date.now() / 1000);
-  const cycleId = `vs-${Date.now()}`;
+  const startedAtMs = Date.now();
+  const startedAt = Math.floor(startedAtMs / 1000);
+  const cycleId = `vs-${startedAtMs}`;
   const chaosMode: ChaosMode = options.chaosMode ?? 'NONE';
 
+  const emitProgress = (
+    stageIndex: CycleProgressEvent['stageIndex'],
+    stageKey: CycleStageKey,
+    status: 'started' | 'completed',
+    detail?: string
+  ) => {
+    try {
+      options.onProgress?.({
+        stageIndex,
+        stageKey,
+        status,
+        detail,
+        elapsedMs: Date.now() - startedAtMs,
+      });
+    } catch {
+      // Never let a telemetry listener break deterministic execution
+    }
+  };
+
   // Stage 0: Live Sepolia ENSv2 Governance Policy + Live Hedera ERC-8004 Reputation
+  emitProgress(0, 'ens', 'started', 'Resolving Sepolia ENSv2 caps & Hedera ERC-8004 weights…');
   const ensPolicy = options.ensPolicy ?? (await resolveEnsGovernancePolicy());
 
   let reputationScores: StrategistScores;
@@ -145,6 +178,12 @@ export async function runVerdictCycle(
   }
 
   const identities = options.identities ?? buildDynamicIdentities(ensPolicy.parentDomain);
+  emitProgress(
+    0,
+    'ens',
+    'completed',
+    `${ensPolicy.parentDomain} · Cap $${ensPolicy.maxNotionalUsd} · R:R >= ${ensPolicy.minRewardToRisk}:1 (${reputationSource})`
+  );
 
   const chaosConfig = ChaosConfigSchema.parse({
     enabled: chaosMode !== 'NONE',
@@ -154,6 +193,7 @@ export async function runVerdictCycle(
   });
 
   // Stage 1: Live Layer 1 Perception (Pyth Pro Lazer, Chainlink, SaucerSwap V3 REST, News/Chaos)
+  emitProgress(1, 'snapshot', 'started', 'Capturing Pyth Pro Lazer, Chainlink & SaucerSwap V3 depth…');
   const snapshot = await buildMarketSnapshot(chaosConfig);
 
   // Dynamically tune ticket budget against live realized volatility + resolved Sepolia risk.max_notional
@@ -165,14 +205,35 @@ export async function runVerdictCycle(
       realizedVolatility,
       chaosMode,
     });
+  const hbarSpot = snapshot.pyth['HBAR/USD']?.price ?? snapshot.chainlink['HBAR/USD']?.price ?? 0;
+  emitProgress(
+    1,
+    'snapshot',
+    'completed',
+    `HBAR $${hbarSpot.toFixed(4)} · σ=${(realizedVolatility * 100).toFixed(2)}% · Book #${snapshot.saucerswapV3.orderbookId}`
+  );
 
   // Stage 2a: Isolated Parallel Gemini Strategists + Naive Single-Agent Comparator
+  emitProgress(2, 'desks', 'started', 'Running 3 isolated Gemini desks + Naive comparator…');
   const [proposals, naiveComparator] = await Promise.all([
     runCompetingStrategists(snapshot, identities),
     runNaiveComparator(snapshot),
   ]);
+  const liveCount = [
+    proposals[0].executionSource,
+    proposals[1].executionSource,
+    proposals[2].executionSource,
+    naiveComparator.executionSource,
+  ].filter((s) => s === 'gemini-live').length;
+  emitProgress(
+    2,
+    'desks',
+    'completed',
+    `${liveCount}/4 live Gemini · ${proposals.map((p) => `${p.agentRole}:${p.direction}`).join(' ')}`
+  );
 
   // Stage 2b: Adversarial Red-Team Critic + EVOI Data Gate -> Live Blocky402 x402
+  emitProgress(3, 'redteam', 'started', 'Running provenance audit, oracle spread & EVOI x402 gate…');
   const candidateNotionalUsd =
     chaosMode === 'HIGH_VALUE_ESCALATION'
       ? Math.max(ensPolicy.maxNotionalUsd * 1.85, 400)
@@ -186,8 +247,17 @@ export async function runVerdictCycle(
     candidateNotionalUsd,
     paidCorroborationFn: options.paidCorroborationFn,
   });
+  emitProgress(
+    3,
+    'redteam',
+    'completed',
+    `Oracle Δ ${redTeam.oracleMaxDivergencePct.toFixed(2)}% · EVOI $${redTeam.evoiGate.evoiUsd.toFixed(2)} (${
+      redTeam.x402Executed ? `x402 PAID ${redTeam.x402FeePaidHbar} HBAR` : '$0 skipped'
+    })`
+  );
 
   // Stage 3: Pure Deterministic Decision & Position Sizing Hub (LLMs Reason, Math Decides)
+  emitProgress(4, 'math', 'started', 'Computing JSD, realized volatility & deterministic S*…');
   const verdict = evaluateDeterministicVerdict({
     snapshot,
     proposals,
@@ -196,8 +266,26 @@ export async function runVerdictCycle(
     ensPolicy,
     drawdownBudgetUsd,
   });
+  emitProgress(
+    4,
+    'math',
+    'completed',
+    `${verdict.verdict} · S*=$${verdict.computedSizeUsd.toFixed(2)} · JSD=${verdict.jsDivergence.toFixed(3)} · R:R=${verdict.rewardToRiskRatio.toFixed(2)}:1`
+  );
 
   // Stage 4a: HAK v4 BaseTransactionTool + VerdictSwarmGuardrailPolicy + HcsAuditTrailHook
+  emitProgress(
+    5,
+    'settlement',
+    'started',
+    `Executing HAK v4 policy, ${
+      verdict.verdict === 'APPROVE_AUTONOMOUS'
+        ? 'SaucerSwap V2'
+        : verdict.verdict === 'ESCALATE_HITL'
+          ? 'Hedera ScheduleCreate'
+          : 'policy block'
+    }, HCS & ERC-8004…`
+  );
   const activeTopicId = /^0\.0\.\d+$/.test(ensPolicy.hcsTopicId)
     ? ensPolicy.hcsTopicId
     : getConfiguredHcsTopicId();
@@ -280,6 +368,12 @@ export async function runVerdictCycle(
     execTx: swapExecution?.transactionId ?? null,
     scheduleId: hitlEscalation?.record?.scheduleId ?? null,
     fooledAgents: redTeam.fooledAgents,
+    rr: Number(verdict.rewardToRiskRatio.toFixed(3)),
+    minRr: Number(ensPolicy.minRewardToRisk.toFixed(3)),
+    maxCapUsd: Number(ensPolicy.maxNotionalUsd.toFixed(2)),
+    provOk: redTeam.provenancePassed,
+    atk: redTeam.attackDetected,
+    execHbar: hitlEscalation?.record?.executionHbar ?? swapExecution?.executionHbar ?? 0,
   });
 
   let hcsReceipt: HcsSubmissionReceipt | null = null;
@@ -311,6 +405,17 @@ export async function runVerdictCycle(
       );
     }
   }
+
+  emitProgress(
+    5,
+    'settlement',
+    'completed',
+    hcsReceipt
+      ? `${policyStatus} · HCS #${hcsReceipt.sequenceNumber}${
+          hitlEscalation?.record?.scheduleId ? ` · Schedule ${hitlEscalation.record.scheduleId}` : ''
+        }`
+      : policyStatus
+  );
 
   const completedAt = Math.floor(Date.now() / 1000);
   const sources = {

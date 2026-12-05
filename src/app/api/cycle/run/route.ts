@@ -4,6 +4,7 @@ import { ChaosModeSchema } from '@/core/schemas';
 import { runVerdictCycle } from '@/orchestrator/run-cycle';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const RunCycleRequestSchema = z.object({
   chaosMode: ChaosModeSchema.default('NONE'),

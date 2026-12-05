@@ -206,6 +206,13 @@ export const HcsAuditMessageSchema = z.object({
   execTx: z.string().nullable(),
   scheduleId: z.string().nullable(),
   fooledAgents: z.array(StrategistRoleSchema),
+  /** Optional backward-compatible risk fields persisted on HCS for cold-start HITL hydration */
+  rr: z.number().nonnegative().optional(),
+  minRr: z.number().positive().optional(),
+  maxCapUsd: z.number().positive().optional(),
+  provOk: z.boolean().optional(),
+  atk: z.boolean().optional(),
+  execHbar: z.number().nonnegative().optional(),
 });
 export type HcsAuditMessage = z.infer<typeof HcsAuditMessageSchema>;
 

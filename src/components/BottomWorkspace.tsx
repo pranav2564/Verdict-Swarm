@@ -623,6 +623,17 @@ export function BottomWorkspace({
                         <span>{truncateHash(ensDirectory.resolverAddress, 8, 6)}</span>
                       )}
                     </div>
+                    <div className="sec-row">
+                      <span className="sec-row-left">Public x402 Underwrite API</span>
+                      <a
+                        href="/api/x402/underwrite"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="tx-chip"
+                      >
+                        /api/x402/underwrite (0.25 HBAR) ↗
+                      </a>
+                    </div>
                   </div>
 
                   <div

@@ -343,6 +343,46 @@
   border-color: var(--vermilion);
 }
 
+.scenario-right-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.scenario-chip.autorun-chip.armed {
+  background: rgba(63, 178, 127, 0.1);
+  border-color: var(--jade);
+  color: var(--ink-primary);
+}
+
+.dot-pulse {
+  animation: pulseDot 1.6s ease-in-out infinite;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.sse-telemetry-bar {
+  padding: 6px 14px;
+  border-top: 1px solid var(--rule);
+  background: var(--bg-well);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sse-telemetry-bar strong {
+  color: var(--jade);
+  font-weight: 500;
+}
+
 /* Custom Chaos Compact Tray (strictly using Juice tokens) */
 .custom-chaos-tray {
   padding: 10px 14px;

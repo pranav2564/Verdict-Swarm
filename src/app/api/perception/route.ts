@@ -5,6 +5,7 @@ import { computeRealizedVolatility } from '@/core/volatility';
 import { buildMarketSnapshot } from '@/perception/snapshot';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   try {

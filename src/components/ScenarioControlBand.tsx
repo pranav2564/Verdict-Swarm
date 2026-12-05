@@ -20,6 +20,10 @@ interface ScenarioControlBandProps {
     PipelineStageState,
   ];
   elapsedSec: number;
+  stageDetail: string | null;
+  autoRunEnabled: boolean;
+  autoRunCountdownSec: number;
+  onToggleAutoRun: () => void;
   onRunScenario: (
     scenario: Exclude<ScenarioKey, 'EAC'>,
     payload: {
@@ -101,6 +105,10 @@ export function ScenarioControlBand({
   isRunningEac,
   stageStates,
   elapsedSec,
+  stageDetail,
+  autoRunEnabled,
+  autoRunCountdownSec,
+  onToggleAutoRun,
   onRunScenario,
   onRunEacRevert,
 }: ScenarioControlBandProps) {
@@ -187,15 +195,37 @@ export function ScenarioControlBand({
           </button>
         </div>
 
-        <button
-          type="button"
-          disabled={busy}
-          className={`scenario-chip eac-btn ${activeScenario === 'EAC' ? 'active' : ''}`}
-          onClick={onRunEacRevert}
-        >
-          <span className="dot dot-vermilion" />
-          <span>{isRunningEac ? 'Testing Sepolia EAC…' : 'Test EAC Revert'}</span>
-        </button>
+        <div className="scenario-right-group">
+          <button
+            type="button"
+            className={`scenario-chip autorun-chip ${autoRunEnabled ? 'armed' : ''}`}
+            onClick={onToggleAutoRun}
+            aria-pressed={autoRunEnabled}
+            title="Autonomous 60-second loop running live Scenario A through the exact same DeterministicHub + HAK v4 AbstractPolicy path"
+          >
+            <span
+              className={`dot ${autoRunEnabled ? 'dot-jade dot-pulse' : ''}`}
+              style={autoRunEnabled ? undefined : { background: 'var(--ink-faint)' }}
+            />
+            <span>
+              {autoRunEnabled
+                ? isRunningCycle
+                  ? 'Auto-Run · Running…'
+                  : `Auto-Run · ${autoRunCountdownSec}s`
+                : 'Auto-Run 60s'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            className={`scenario-chip eac-btn ${activeScenario === 'EAC' ? 'active' : ''}`}
+            onClick={onRunEacRevert}
+          >
+            <span className="dot dot-vermilion" />
+            <span>{isRunningEac ? 'Testing Sepolia EAC…' : 'Test EAC Revert'}</span>
+          </button>
+        </div>
       </div>
 
       {customOpen ? (
@@ -253,6 +283,15 @@ export function ScenarioControlBand({
           );
         })}
       </div>
+
+      {stageDetail ? (
+        <div className="sse-telemetry-bar" aria-live="polite">
+          <span>
+            <strong>LIVE SSE STREAM</strong> · {stageDetail}
+          </span>
+          <span>{elapsedSec.toFixed(1)}s elapsed</span>
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -5,6 +5,7 @@ import type {
   AuditApiResponse,
   ChaosMode,
   CycleExecutionResultView,
+  CycleProgressEventView,
   CycleRunApiResponse,
   EacRevertApiResponse,
   EacRevertProof,
@@ -45,11 +46,12 @@ type SixStageTuple = [
 ];
 
 const IDLE_STAGES: SixStageTuple = ['idle', 'idle', 'idle', 'idle', 'idle', 'idle'];
+const AUTO_RUN_INTERVAL_SEC = 60;
 
-function buildProgressStages(activeIndex: number): SixStageTuple {
+function buildProgressStages(activeIndex: number, completed = false): SixStageTuple {
   return [0, 1, 2, 3, 4, 5].map((i) => {
     if (i < activeIndex) return 'done';
-    if (i === activeIndex) return 'active';
+    if (i === activeIndex) return completed ? 'done' : 'active';
     return 'idle';
   }) as SixStageTuple;
 }
@@ -82,7 +84,11 @@ export function CommandCenterClient() {
   const [showingEacHighlight, setShowingEacHighlight] = useState(false);
 
   const [stageStates, setStageStates] = useState<SixStageTuple>(IDLE_STAGES);
+  const [stageDetail, setStageDetail] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
+
+  const [autoRunEnabled, setAutoRunEnabled] = useState(false);
+  const [autoRunCountdownSec, setAutoRunCountdownSec] = useState(AUTO_RUN_INTERVAL_SEC);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('hitl');
   const [feedsDrawerOpen, setFeedsDrawerOpen] = useState(false);
@@ -204,41 +210,100 @@ export function CommandCenterClient() {
         chaosMode: ChaosMode;
         injectedHeadline?: string;
         oracleSpikePercent?: number;
-      }
+      },
+      options?: { fromAutoRun?: boolean }
     ) => {
+      if (!options?.fromAutoRun && scenario !== 'A') {
+        setAutoRunEnabled(false);
+      }
+
       setActiveScenario(scenario);
       setShowingEacHighlight(false);
       setIsRunningCycle(true);
       setElapsedSec(0);
-      setStageStates(buildProgressStages(0));
+      setStageStates(buildProgressStages(0, false));
+      setStageDetail('Opening live SSE pipeline stream…');
 
       const startedAtMs = Date.now();
-      const stageTimer = setInterval(() => {
-        const sec = (Date.now() - startedAtMs) / 1000;
-        setElapsedSec(sec);
-        // Smooth granular stage progression while live server pipeline runs
-        let idx = 0;
-        if (sec >= 9.5) idx = 5;
-        else if (sec >= 7.2) idx = 4;
-        else if (sec >= 5.0) idx = 3;
-        else if (sec >= 2.2) idx = 2;
-        else if (sec >= 0.9) idx = 1;
-        setStageStates(buildProgressStages(idx));
+      const clockTimer = setInterval(() => {
+        setElapsedSec((Date.now() - startedAtMs) / 1000);
       }, 150);
 
       try {
-        const res = await fetch('/api/cycle/run', {
+        let result: CycleExecutionResultView | null = null;
+
+        const streamRes = await fetch('/api/cycle/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-        const data = (await res.json()) as CycleRunApiResponse;
 
-        if (!res.ok || !data.ok || !data.result) {
-          throw new Error(data.error || `Cycle failed (HTTP ${res.status})`);
+        const contentType = streamRes.headers.get('content-type') ?? '';
+        if (streamRes.ok && streamRes.body && contentType.includes('text/event-stream')) {
+          const reader = streamRes.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buffer = '';
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+            let boundaryIdx = buffer.indexOf('\n\n');
+            while (boundaryIdx !== -1) {
+              const rawFrame = buffer.slice(0, boundaryIdx);
+              buffer = buffer.slice(boundaryIdx + 2);
+
+              let eventName = 'message';
+              const dataLines: string[] = [];
+              for (const line of rawFrame.split('\n')) {
+                if (line.startsWith('event:')) {
+                  eventName = line.slice(6).trim();
+                } else if (line.startsWith('data:')) {
+                  dataLines.push(line.slice(5).trim());
+                }
+              }
+
+              const dataStr = dataLines.join('\n');
+              if (dataStr) {
+                if (eventName === 'stage') {
+                  const ev = JSON.parse(dataStr) as CycleProgressEventView;
+                  setStageStates(buildProgressStages(ev.stageIndex, ev.status === 'completed'));
+                  if (ev.detail) setStageDetail(ev.detail);
+                } else if (eventName === 'complete') {
+                  const donePayload = JSON.parse(dataStr) as CycleRunApiResponse;
+                  if (donePayload.ok && donePayload.result) {
+                    result = donePayload.result;
+                  } else {
+                    throw new Error(donePayload.error || 'Cycle stream completed without result');
+                  }
+                } else if (eventName === 'error') {
+                  const errPayload = JSON.parse(dataStr) as { error?: string };
+                  throw new Error(errPayload.error || 'SSE cycle stream failed');
+                }
+              }
+
+              boundaryIdx = buffer.indexOf('\n\n');
+            }
+          }
+        } else {
+          // Graceful fallback to non-streaming POST /api/cycle/run
+          const fallbackRes = await fetch('/api/cycle/run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = (await fallbackRes.json()) as CycleRunApiResponse;
+          if (!fallbackRes.ok || !data.ok || !data.result) {
+            throw new Error(data.error || `Cycle failed (HTTP ${fallbackRes.status})`);
+          }
+          result = data.result;
         }
 
-        const result = data.result;
+        if (!result) {
+          throw new Error('Cycle completed without returning a verdict payload');
+        }
+
         setLatestCycle(result);
         setCycleHistory((prev) => [result, ...prev]);
         setSnapshot(result.snapshot);
@@ -260,6 +325,9 @@ export function CommandCenterClient() {
               ? 'escalate'
               : 'alert';
         setStageStates(buildFinalStages(finalStage));
+        setStageDetail(
+          `Completed ${result.cycleId} · ${result.verdict.verdict} (${result.llmTelemetry.liveGeminiCount}/4 live Gemini)`
+        );
 
         if (result.hitlEscalation?.record) {
           const newRec = result.hitlEscalation.record;
@@ -278,22 +346,62 @@ export function CommandCenterClient() {
         void fetchAudit();
       } catch (err) {
         setStageStates(buildFinalStages('alert'));
-        showToast(
-          `Cycle error: ${err instanceof Error ? err.message : 'Unknown error'}`
-        );
+        const msg = err instanceof Error ? err.message : 'Unknown error';
+        setStageDetail(`Error: ${msg}`);
+        if (options?.fromAutoRun) {
+          setAutoRunEnabled(false);
+        }
+        showToast(`Cycle error: ${msg}`);
       } finally {
-        clearInterval(stageTimer);
+        clearInterval(clockTimer);
+        setElapsedSec((Date.now() - startedAtMs) / 1000);
         setIsRunningCycle(false);
       }
     },
     [fetchAudit, showToast]
   );
 
+  const handleToggleAutoRun = useCallback(() => {
+    setAutoRunEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        setAutoRunCountdownSec(AUTO_RUN_INTERVAL_SEC);
+        showToast(
+          'Auto-Run 60s armed — live Scenario A will execute every 60s via DeterministicHub + HAK v4 AbstractPolicy'
+        );
+      } else {
+        showToast('Auto-Run 60s paused');
+      }
+      return next;
+    });
+  }, [showToast]);
+
+  // Non-overlapping 60s autonomous loop countdown (StrictMode-safe: zero side effects inside state updater)
+  useEffect(() => {
+    if (!autoRunEnabled || isRunningCycle || isRunningEac) {
+      return;
+    }
+
+    if (autoRunCountdownSec <= 0) {
+      setAutoRunCountdownSec(AUTO_RUN_INTERVAL_SEC);
+      void handleRunScenario('A', { chaosMode: 'NONE' }, { fromAutoRun: true });
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setAutoRunCountdownSec((prev) => Math.max(0, prev - 1));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [autoRunEnabled, autoRunCountdownSec, isRunningCycle, isRunningEac, handleRunScenario]);
+
   const handleRunEacRevert = useCallback(async () => {
+    setAutoRunEnabled(false);
     setActiveScenario('EAC');
     setIsRunningEac(true);
     setElapsedSec(0);
     setStageStates(['active', 'idle', 'idle', 'idle', 'idle', 'idle']);
+    setStageDetail('Testing live Sepolia ENSv2 EAC unauthorized risk.max_notional write…');
 
     const startedAtMs = Date.now();
     const timer = setInterval(() => {
@@ -444,6 +552,10 @@ export function CommandCenterClient() {
           isRunningEac={isRunningEac}
           stageStates={stageStates}
           elapsedSec={elapsedSec}
+          stageDetail={stageDetail}
+          autoRunEnabled={autoRunEnabled}
+          autoRunCountdownSec={autoRunCountdownSec}
+          onToggleAutoRun={handleToggleAutoRun}
           onRunScenario={handleRunScenario}
           onRunEacRevert={handleRunEacRevert}
         />

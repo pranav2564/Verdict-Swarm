@@ -38,6 +38,14 @@ export type WorkspaceTab = 'hitl' | 'ledger' | 'security';
 export type ScenarioKey = 'A' | 'B1' | 'B2' | 'C' | 'EAC' | 'CUSTOM';
 export type PipelineStageState = 'idle' | 'done' | 'active' | 'alert' | 'escalate';
 
+export interface CycleProgressEventView {
+  stageIndex: 0 | 1 | 2 | 3 | 4 | 5;
+  stageKey: 'ens' | 'snapshot' | 'desks' | 'redteam' | 'math' | 'settlement';
+  status: 'started' | 'completed';
+  detail?: string;
+  elapsedMs: number;
+}
+
 export interface PerceptionTelemetry {
   oracleDivergencePct: number;
   oracleCheckPassed: boolean;
@@ -119,6 +127,8 @@ export interface PendingHitlRecordView {
   rejectTxId?: string;
   hashscanRejectTxUrl?: string;
   resolutionNote?: string;
+  hydratedFromChain?: boolean;
+  hasFullRiskMetadata?: boolean;
 }
 
 export interface HitlEscalationView {

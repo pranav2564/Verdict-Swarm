@@ -39,6 +39,7 @@ import {
 import {
   buildSaucerSwapV2ExactInputSingleTx,
   computeTestnetSwapHbar,
+  SAUCERSWAP_V2_TESTNET,
   type BuiltSaucerSwapV2Tx,
   type SaucerSwapOutputSymbol,
 } from './saucerswap-v2-exec';
@@ -229,7 +230,7 @@ export class CreateScheduledTradeTool extends BaseTransactionTool {
   method = VERDICT_SWARM_TOOL_NAMES.CREATE_SCHEDULED_TRADE;
   name = 'Create Scheduled HITL Trade';
   description =
-    'Creates a genuinely pending Native Hedera Scheduled Transaction requiring Human Co-Signer (0.0.11726942) approval before execution.';
+    'Creates a genuinely pending Native Hedera Scheduled Transaction requiring Human Co-Signer approval before execution.';
   parameters = CreateScheduledTradeParamsSchema;
 
   async normalizeParams(
@@ -495,7 +496,7 @@ export async function executeGuardedSaucerSwapTrade(
     policyReasons: blockedByPolicy ? preEval.reasons : [],
     transactionId: txId,
     hashscanTxUrl: txId ? buildHashScanTxUrl(txId) : null,
-    routerContractId: res.metadata?.routerContractId ?? '0.0.1414040',
+    routerContractId: res.metadata?.routerContractId ?? SAUCERSWAP_V2_TESTNET.ROUTER_CONTRACT_ID,
     tokenOutSymbol: res.metadata?.tokenOutSymbol ?? preferredToken,
     executionHbar: res.metadata?.executionHbar ?? 0,
     tinybars: res.metadata?.tinybars ?? '0',

@@ -6,11 +6,15 @@ import {
   ExactHederaScheme,
   PrivateKey,
 } from '@x402/hedera';
+import { resolveAppBaseUrl } from '@/core/app-url';
+import { buildHashScanTxUrl } from '@/hedera/client';
 import {
   handleCorroborateRequest,
   X402_CORROBORATE_AMOUNT_HBAR,
 } from './corroborate-handler';
 import type { CorroborationReport, CorroborationRequest } from './corroborator';
+
+export { buildHashScanTxUrl };
 
 export interface PaidCorroborationResult {
   corroboration: CorroborationReport;
@@ -20,19 +24,6 @@ export interface PaidCorroborationResult {
   payTo?: string;
   network: string;
   hashscanUrl: string;
-}
-
-/**
- * Formats a Hedera transaction ID (`0.0.1234@1765000000.123456789`) into a clickable HashScan URL.
- */
-export function buildHashScanTxUrl(txId: string): string {
-  const trimmed = txId.trim();
-  if (trimmed.includes('@')) {
-    const [account, rest] = trimmed.split('@');
-    const normalized = `${account}-${rest.replace('.', '-')}`;
-    return `https://hashscan.io/testnet/transaction/${encodeURIComponent(normalized)}`;
-  }
-  return `https://hashscan.io/testnet/transaction/${encodeURIComponent(trimmed)}`;
 }
 
 function createConfiguredX402Client(): x402Client {
@@ -76,7 +67,7 @@ export async function requestPaidCorroboration(
   options?: { externalUrl?: string }
 ): Promise<PaidCorroborationResult> {
   const client = createConfiguredX402Client();
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const baseUrl = resolveAppBaseUrl();
   const targetUrl = options?.externalUrl ?? `${baseUrl}/api/x402/corroborate`;
 
   const baseFetch: typeof globalThis.fetch = options?.externalUrl

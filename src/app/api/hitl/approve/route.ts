@@ -4,6 +4,7 @@ import { resolveEnsGovernancePolicy } from '@/ens/resolver';
 import { approveHitlEscalation } from '@/hedera/hitl';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const ApproveHitlSchema = z.object({
   scheduleId: z.string().regex(/^0\.0\.\d+$/, 'scheduleId must be a valid Hedera ID (0.0.xxxxxx)'),
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
       executeSwapAfterSign: parsed.data.executeSwapAfterSign,
       hcsTopicId: ensPolicy.hcsTopicId,
       maxAutonomousNotionalUsd: ensPolicy.maxNotionalUsd,
+      minRewardToRisk: ensPolicy.minRewardToRisk,
     });
 
     return NextResponse.json(

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { executeRogueCapOverrideProof } from '@/ens/eac-proof';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const TestEacRevertBodySchema = z.object({
   attemptedMaxNotionalUsd: z

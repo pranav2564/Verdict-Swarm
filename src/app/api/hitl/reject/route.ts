@@ -4,6 +4,7 @@ import { resolveEnsGovernancePolicy } from '@/ens/resolver';
 import { rejectHitlEscalation } from '@/hedera/hitl';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const RejectHitlSchema = z.object({
   scheduleId: z.string().regex(/^0\.0\.\d+$/, 'scheduleId must be a valid Hedera ID (0.0.xxxxxx)'),
@@ -31,6 +32,8 @@ export async function POST(request: NextRequest) {
       scheduleId: parsed.data.scheduleId,
       reason: parsed.data.reason,
       hcsTopicId: ensPolicy.hcsTopicId,
+      maxAutonomousNotionalUsd: ensPolicy.maxNotionalUsd,
+      minRewardToRisk: ensPolicy.minRewardToRisk,
     });
 
     return NextResponse.json(

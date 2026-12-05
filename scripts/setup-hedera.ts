@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { TopicCreateTransaction, TopicMessageSubmitTransaction } from '@hiero-ledger/sdk';
+import { resolveAppBaseUrl } from '../src/core/app-url';
 import type { AgentRole, StrategistRole } from '../src/core/schemas';
 import {
   buildHashScanTopicUrl,
@@ -111,7 +112,7 @@ async function ensureHcsAuditTopic(envPath: string): Promise<string> {
 
 async function ensureErc8004AndHcs14(envPath: string, hcsTopicId: string): Promise<void> {
   const parentDomain = process.env.ENS_PARENT_DOMAIN?.trim() || 'verdictswarm.eth';
-  const appBaseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000';
+  const appBaseUrl = resolveAppBaseUrl();
   const operatorEvm = getHederaOperatorEvmAccount();
   const evaluatorEvm = getHederaEvaluatorEvmAccount();
 

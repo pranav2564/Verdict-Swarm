@@ -40,6 +40,7 @@ import {
   type Hex,
 } from 'viem';
 import { packetToBytes } from 'viem/ens';
+import { assertPublicHttpsUrl, resolveAppBaseUrl } from '../src/core/app-url';
 import { buildEnsip25RegistrationKey } from '../src/core/ens-policy';
 import type { AgentRole } from '../src/core/schemas';
 import {
@@ -163,14 +164,20 @@ async function main() {
     }
   }
 
-  const appBaseUrl = (process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000').replace(
-    /\/$/,
-    ''
-  );
+  const endpointsOnly =
+    process.argv.includes('--endpoints-only') || process.argv.includes('--production');
+  const appBaseUrl = endpointsOnly
+    ? assertPublicHttpsUrl(resolveAppBaseUrl({ requirePublicHttps: true }), 'ENSIP-26 agent-endpoint[https]')
+    : resolveAppBaseUrl();
   const identityRegistry = getErc8004IdentityRegistryAddress();
 
-  console.log('=== Verdict Swarm — Ethereum Sepolia ENSv2 Provisioning ===');
+  console.log(
+    endpointsOnly
+      ? '=== Verdict Swarm — Sepolia ENSv2 ENSIP-26 Live Endpoint Update ==='
+      : '=== Verdict Swarm — Ethereum Sepolia ENSv2 Provisioning ==='
+  );
   console.log(`Parent Domain: ${parentDomain}`);
+  console.log(`App Base URL:  ${appBaseUrl}`);
   console.log(`Admin Wallet:  ${adminAccount.address}`);
   console.log(`Agent Wallet:  ${agentAccount.address}`);
 
@@ -214,6 +221,71 @@ async function main() {
     throw new Error(
       `Domain "${parentDomain}" is already owned by ${currentOwner} (not Admin ${adminAccount.address}). Choose a different ENS_PARENT_DOMAIN in .env.local.`
     );
+  }
+
+  if (endpointsOnly) {
+    if (!resolverAddress) {
+      throw new Error(
+        `No PermissionedResolver found for "${parentDomain}" on Sepolia. Run full setup-ensv2.ts first.`
+      );
+    }
+
+    console.log('\nUpdating parent ENSIP-26 records on Sepolia...');
+    const parentHash = await setRecords(adminWallet, {
+      name: parentDomain,
+      resolverAddress,
+      texts: [
+        {
+          key: 'agent-context',
+          value: JSON.stringify({
+            swarm: 'Verdict Swarm',
+            network: 'hedera:testnet',
+            hcsTopicId,
+            governance: 'ENSv2 PermissionedResolver + EAC',
+            x402UnderwriteEndpoint: `${appBaseUrl}/api/x402/underwrite`,
+          }),
+        },
+        { key: 'agent-endpoint[https]', value: `${appBaseUrl}/api/cycle/run` },
+      ],
+    });
+    await publicClient.waitForTransactionReceipt({ hash: parentHash });
+    console.log(`✅ Updated "${parentDomain}" ENSIP-26: ${buildSepoliaEtherscanTxUrl(parentHash)}`);
+
+    for (const role of ALL_ROLES) {
+      const fqdn = `${role}.${parentDomain}`;
+      const agentId = configuredIds[role]!;
+      const uaid =
+        configuredUaids[role] ?? (await deriveAgentHcs14Uaid(role, agentId, parentDomain));
+      const endpoint =
+        role === 'redteam' ? `${appBaseUrl}/api/audit` : `${appBaseUrl}/api/cycle/run`;
+
+      const txHash = await setRecords(adminWallet, {
+        name: fqdn,
+        resolverAddress,
+        texts: [
+          {
+            key: 'agent-context',
+            value: JSON.stringify({
+              role,
+              network: 'hedera:testnet',
+              erc8004AgentId: agentId,
+              uaid,
+              hcsTopicId,
+              ...(role === 'redteam'
+                ? { x402UnderwriteEndpoint: `${appBaseUrl}/api/x402/underwrite` }
+                : {}),
+            }),
+          },
+          { key: 'agent-endpoint[https]', value: endpoint },
+        ],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      console.log(`✅ Updated "${fqdn}" -> ${endpoint}: ${buildSepoliaEtherscanTxUrl(txHash)}`);
+    }
+
+    console.log('\n🎉 ENSIP-26 Live Production Endpoints Updated on Sepolia!');
+    console.log(`   Verify: ${appBaseUrl}/api/ens/resolve?fresh=1`);
+    return;
   }
 
   // Deploy PermissionedResolver if missing
