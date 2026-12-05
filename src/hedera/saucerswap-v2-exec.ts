@@ -154,6 +154,6 @@ export async function buildSaucerSwapV2ExactInputSingleTx(params: {
     tinybars,
     recipientEvm,
     deadline,
-    testnetScaleNote: `1:${SAUCERSWAP_V2_TESTNET.TESTNET_USD_TO_HBAR_DIVISOR} testnet treasury scale ($${params.notionalUsd.toFixed(2)} strategy -> ${executionHbar} HBAR / ${tinybars.toString()} tinybars)`,
+    testnetScaleNote: `1:${SAUCERSWAP_V2_TESTNET.TESTNET_USD_TO_HBAR_DIVISOR} testnet demo settlement (payable HBAR -> ${pool.symbol} via exactInputSingle; $${params.notionalUsd.toFixed(2)} strategy -> ${executionHbar} HBAR / ${tinybars.toString()} tinybars)`,
   };
 }

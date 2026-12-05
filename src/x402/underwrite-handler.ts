@@ -135,44 +135,47 @@ export function evaluateExternalTradeUnderwriting(input: {
     );
   }
 
-  // Evaluate through the exact same HAK v4 AbstractPolicy deterministic evaluator
+  // Evaluate through the exact same HAK v4 AbstractPolicy deterministic evaluator (Single Policy Path).
+  // Both APPROVE_AUTONOMOUS and ESCALATE_HITL vs DECLINE are driven directly from evaluateGuardrailDecision.
   const effectiveDivergencePct = Math.max(oracleCheck.maxDivergencePct, entryDeviationFromSpotPct);
-  const policyEval = evaluateGuardrailDecision(
-    {
-      notionalUsd: request.notionalUsd,
-      maxAutonomousNotionalUsd: ensPolicy.maxNotionalUsd,
-      oracleDivergencePct: effectiveDivergencePct,
-      provenancePassed: geometryValid,
-      attackDetected,
-      rewardToRisk: rewardToRiskRatio,
-      minRewardToRisk: ensPolicy.minRewardToRisk,
-    },
+  const policyParams = {
+    notionalUsd: request.notionalUsd,
+    maxAutonomousNotionalUsd: ensPolicy.maxNotionalUsd,
+    oracleDivergencePct: effectiveDivergencePct,
+    provenancePassed: geometryValid,
+    attackDetected,
+    rewardToRisk: rewardToRiskRatio,
+    minRewardToRisk: ensPolicy.minRewardToRisk,
+  };
+  const autoPolicyEval = evaluateGuardrailDecision(
+    policyParams,
     VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE
   );
-
-  const hasHardFloorFailure =
-    !geometryValid ||
-    !oracleCheck.passed ||
-    entryDeviationFromSpotPct > RISK_DEFAULTS.MAX_ORACLE_DIVERGENCE_PCT ||
-    rewardToRiskRatio < ensPolicy.minRewardToRisk ||
-    attackDetected ||
-    request.notionalUsd > RISK_DEFAULTS.HARD_POSITION_CAP_USD;
+  const hitlPolicyEval = evaluateGuardrailDecision(
+    policyParams,
+    VERDICT_SWARM_TOOL_NAMES.CREATE_SCHEDULED_TRADE
+  );
 
   let verdict: VerdictAction;
-  if (hasHardFloorFailure) {
-    verdict = 'DECLINE';
-  } else if (request.notionalUsd > ensPolicy.maxNotionalUsd) {
+  let policyReasons: string[];
+  if (!autoPolicyEval.blocked) {
+    verdict = 'APPROVE_AUTONOMOUS';
+    policyReasons = [];
+  } else if (!hitlPolicyEval.blocked) {
     verdict = 'ESCALATE_HITL';
+    policyReasons = autoPolicyEval.reasons;
     riskFlags.push(
       `EXCEEDS_ENS_AUTONOMOUS_CAP ($${request.notionalUsd.toFixed(2)} > $${ensPolicy.maxNotionalUsd.toFixed(2)} -> HITL multisig required)`
     );
   } else {
-    verdict = 'APPROVE_AUTONOMOUS';
+    verdict = 'DECLINE';
+    policyReasons = autoPolicyEval.reasons;
   }
 
-  const recommendedMaxNotionalUsd = hasHardFloorFailure
-    ? 0
-    : Number(Math.min(request.notionalUsd, ensPolicy.maxNotionalUsd).toFixed(2));
+  const recommendedMaxNotionalUsd =
+    verdict === 'DECLINE'
+      ? 0
+      : Number(Math.min(request.notionalUsd, ensPolicy.maxNotionalUsd).toFixed(2));
 
   return {
     underwritingId: input.underwritingId ?? `uw-${Date.now()}`,
@@ -190,7 +193,7 @@ export function evaluateExternalTradeUnderwriting(input: {
     liveReferencePriceUsd,
     attackDetected,
     riskFlags,
-    policyReasons: policyEval.reasons,
+    policyReasons,
     corroboration,
     ensGovernance: {
       parentDomain: ensPolicy.parentDomain,

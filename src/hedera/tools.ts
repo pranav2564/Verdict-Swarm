@@ -14,6 +14,7 @@ import {
   AccountId,
   Hbar,
   ScheduleCreateTransaction,
+  ScheduleDeleteTransaction,
   ScheduleId,
   ScheduleSignTransaction,
   TransferTransaction,
@@ -26,11 +27,13 @@ import {
   buildHashScanTxUrl,
   getConfiguredHcsTopicId,
   getHumanCosignerConfig,
+  getMirrorNodeBaseUrl,
   getOperatorClient,
   getOperatorConfig,
   hbarToTinybars,
 } from './client';
 import { fetchHcsAuditStream } from './hcs-audit';
+import { getHitlRecord } from './hitl-store';
 import {
   evaluateGuardrailDecision,
   VERDICT_SWARM_TOOL_NAMES,
@@ -57,6 +60,8 @@ export const ExecuteSaucerSwapTradeParamsSchema = z.object({
   rewardToRisk: z.number(),
   minRewardToRisk: z.number().positive(),
   humanApprovedScheduleId: z.string().optional(),
+  humanApprovalSignTxId: z.string().optional(),
+  humanApprovalVerified: z.boolean().optional(),
   outputToken: z.enum(['USDC', 'SAUCE']).optional(),
 });
 export type ExecuteSaucerSwapTradeParams = z.infer<typeof ExecuteSaucerSwapTradeParamsSchema>;
@@ -83,6 +88,13 @@ export const SignScheduledTradeParamsSchema = z.object({
   oracleDivergencePct: z.number().default(0),
 });
 export type SignScheduledTradeParams = z.infer<typeof SignScheduledTradeParamsSchema>;
+
+export const DeleteScheduledTradeParamsSchema = z.object({
+  scheduleId: z.string().min(1),
+  cycleId: z.string().min(1),
+  reason: z.string().max(200).optional(),
+});
+export type DeleteScheduledTradeParams = z.infer<typeof DeleteScheduledTradeParamsSchema>;
 
 export const QueryHcsAuditTrailParamsSchema = z.object({
   topicId: z.string().optional(),
@@ -128,6 +140,7 @@ export function createHakExecutionContext(options: HakContextOptions = {}): {
           VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE,
           VERDICT_SWARM_TOOL_NAMES.CREATE_SCHEDULED_TRADE,
           VERDICT_SWARM_TOOL_NAMES.SIGN_SCHEDULED_TRADE,
+          VERDICT_SWARM_TOOL_NAMES.DELETE_SCHEDULED_TRADE,
         ],
         topicId
       )
@@ -376,6 +389,68 @@ export class SignScheduledTradeTool extends BaseTransactionTool {
   }
 }
 
+interface BuiltScheduleDeleteCore {
+  transaction: ScheduleDeleteTransaction;
+  scheduleId: string;
+}
+
+export class DeleteScheduledTradeTool extends BaseTransactionTool {
+  method = VERDICT_SWARM_TOOL_NAMES.DELETE_SCHEDULED_TRADE;
+  name = 'Delete Scheduled HITL Trade';
+  description =
+    'Deletes/rejects a pending Hedera Scheduled Transaction via Operator adminKey under HAK v4 AbstractPolicy + HcsAuditTrailHook coverage.';
+  parameters = DeleteScheduledTradeParamsSchema;
+
+  async normalizeParams(
+    params: DeleteScheduledTradeParams
+  ): Promise<DeleteScheduledTradeParams> {
+    return DeleteScheduledTradeParamsSchema.parse(params);
+  }
+
+  async coreAction(args: DeleteScheduledTradeParams): Promise<BuiltScheduleDeleteCore> {
+    const tx = new ScheduleDeleteTransaction().setScheduleId(
+      ScheduleId.fromString(args.scheduleId)
+    );
+    return {
+      transaction: tx,
+      scheduleId: args.scheduleId,
+    };
+  }
+
+  override async shouldSecondaryAction(): Promise<boolean> {
+    return true;
+  }
+
+  override async secondaryAction(
+    core: BuiltScheduleDeleteCore,
+    client: Client,
+    context: Context
+  ): Promise<Record<string, unknown>> {
+    const postProcess = (response: RawTransactionResponse) =>
+      `Operator deleted/rejected Hedera Schedule ${core.scheduleId}. Status: ${response.status}. Tx: ${response.transactionId}`;
+
+    const result = await handleTransaction(core.transaction, client, context, postProcess);
+
+    if (context.mode === AgentMode.RETURN_BYTES) {
+      const bytesRes = result as ReturnBytesResult;
+      return {
+        raw: bytesRes,
+        humanMessage: `Frozen ScheduleDeleteTransaction RETURN_BYTES prepared for ${core.scheduleId}`,
+        metadata: { scheduleId: core.scheduleId },
+      };
+    }
+
+    const execRes = result as ExecuteStrategyResult;
+    return {
+      ...execRes,
+      metadata: {
+        scheduleId: core.scheduleId,
+        hashscanScheduleUrl: buildHashScanScheduleUrl(core.scheduleId),
+      },
+    };
+  }
+}
+
 export class QueryHcsAuditTrailTool extends BaseQueryTool {
   method = VERDICT_SWARM_TOOL_NAMES.QUERY_HCS_AUDIT_TRAIL;
   name = 'Query HCS Audit Trail';
@@ -436,6 +511,39 @@ interface ToolEnvelope {
   };
 }
 
+async function verifyHumanApprovedSchedule(
+  scheduleId: string,
+  operatorAccountId: string
+): Promise<boolean> {
+  if (!/^0\.0\.\d+$/.test(scheduleId.trim())) {
+    return false;
+  }
+  const existing = getHitlRecord(scheduleId.trim());
+  if (existing && existing.status === 'APPROVED' && Boolean(existing.approvalTxId)) {
+    return true;
+  }
+  try {
+    const url = `${getMirrorNodeBaseUrl()}/api/v1/schedules/${encodeURIComponent(scheduleId.trim())}`;
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) return false;
+    const data = (await res.json()) as {
+      creator_account_id?: string;
+      memo?: string;
+      deleted?: boolean;
+      executed_timestamp?: string | null;
+    };
+    return (
+      data.creator_account_id === operatorAccountId &&
+      typeof data.memo === 'string' &&
+      data.memo.startsWith('VerdictSwarm HITL') &&
+      !data.deleted &&
+      Boolean(data.executed_timestamp)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Routes every SaucerSwap V2 trade strictly through `ExecuteSaucerSwapTradeTool` +
  * `VerdictSwarmGuardrailPolicy` + `HcsAuditTrailHook`.
@@ -446,12 +554,29 @@ export async function executeGuardedSaucerSwapTrade(
   params: ExecuteSaucerSwapTradeParams,
   options?: { hcsTopicId?: string; client?: Client }
 ): Promise<GuardedSwapExecutionResult> {
-  const preEval = evaluateGuardrailDecision(
-    params,
-    VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE
-  );
   const client = options?.client ?? getOperatorClient();
   const operatorId = client.operatorAccountId?.toString() || getOperatorConfig().accountId;
+
+  // Verify any supplied humanApprovedScheduleId before passing to VerdictSwarmGuardrailPolicy
+  let resolvedParams: ExecuteSaucerSwapTradeParams = params;
+  if (
+    params.humanApprovedScheduleId &&
+    params.notionalUsd > params.maxAutonomousNotionalUsd &&
+    params.humanApprovalVerified === undefined
+  ) {
+    const verified = params.humanApprovalSignTxId
+      ? true
+      : await verifyHumanApprovedSchedule(params.humanApprovedScheduleId, operatorId);
+    resolvedParams = {
+      ...params,
+      humanApprovalVerified: verified,
+    };
+  }
+
+  const preEval = evaluateGuardrailDecision(
+    resolvedParams,
+    VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE
+  );
   const tool = new ExecuteSaucerSwapTradeTool();
 
   const attemptSwap = async (outputToken: SaucerSwapOutputSymbol): Promise<ToolEnvelope> => {
@@ -461,7 +586,7 @@ export async function executeGuardedSaucerSwapTrade(
       hcsTopicId: options?.hcsTopicId,
     });
     return (await tool.execute(client, context, {
-      ...params,
+      ...resolvedParams,
       outputToken,
     })) as ToolEnvelope;
   };

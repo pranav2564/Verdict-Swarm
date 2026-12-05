@@ -9,6 +9,7 @@ export const VERDICT_SWARM_TOOL_NAMES = {
   EXECUTE_SAUCERSWAP_TRADE: 'execute_saucerswap_trade',
   CREATE_SCHEDULED_TRADE: 'create_scheduled_trade',
   SIGN_SCHEDULED_TRADE: 'sign_scheduled_trade',
+  DELETE_SCHEDULED_TRADE: 'delete_scheduled_trade',
   QUERY_HCS_AUDIT_TRAIL: 'query_hcs_audit_trail',
 } as const;
 
@@ -16,6 +17,7 @@ export const MAX_TESTNET_EXECUTION_TINYBARS = 500_000_000n; // Hard 5.0 HBAR tes
 const HEDERA_ENTITY_ID_REGEX = /^0\.0\.\d+$/;
 
 export interface GuardrailPolicyParams {
+  cycleId?: string;
   notionalUsd?: number;
   maxAutonomousNotionalUsd?: number;
   oracleDivergencePct?: number;
@@ -24,6 +26,12 @@ export interface GuardrailPolicyParams {
   rewardToRisk?: number;
   minRewardToRisk?: number;
   humanApprovedScheduleId?: string;
+  /**
+   * Runtime verification flag set by `executeGuardedSaucerSwapTrade` / `approveHitlEscalation`
+   * after proving the schedule belongs to this Operator and was co-signed by the Human Co-Signer.
+   * When explicitly `false`, blocks execution even if `humanApprovedScheduleId` is syntactically valid.
+   */
+  humanApprovalVerified?: boolean;
   scheduleId?: string;
 }
 
@@ -59,6 +67,16 @@ export function evaluateGuardrailDecision(
     reasons.push(
       `ORACLE_DIVERGENCE_EXCEEDS_5PCT (${args.oracleDivergencePct.toFixed(2)}% > ${RISK_DEFAULTS.MAX_ORACLE_DIVERGENCE_PCT}%)`
     );
+  }
+
+  if (method === VERDICT_SWARM_TOOL_NAMES.DELETE_SCHEDULED_TRADE) {
+    if (!args.scheduleId || !HEDERA_ENTITY_ID_REGEX.test(args.scheduleId)) {
+      reasons.push('INVALID_SCHEDULE_ID');
+    }
+    if (!args.cycleId || args.cycleId.trim().length === 0) {
+      reasons.push('MISSING_CYCLE_ID');
+    }
+    return { blocked: reasons.length > 0, reasons };
   }
 
   if (method === VERDICT_SWARM_TOOL_NAMES.SIGN_SCHEDULED_TRADE) {
@@ -110,9 +128,13 @@ export function evaluateGuardrailDecision(
       : RISK_DEFAULTS.DEFAULT_MAX_AUTONOMOUS_NOTIONAL_USD;
 
   if (method === VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE) {
-    const hasHumanApproval = Boolean(
+    const hasValidScheduleFormat = Boolean(
       args.humanApprovedScheduleId && HEDERA_ENTITY_ID_REGEX.test(args.humanApprovedScheduleId)
     );
+    if (hasValidScheduleFormat && args.humanApprovalVerified === false) {
+      reasons.push('UNVERIFIED_HUMAN_APPROVAL_SCHEDULE');
+    }
+    const hasHumanApproval = hasValidScheduleFormat && args.humanApprovalVerified !== false;
     if (
       typeof args.notionalUsd === 'number' &&
       args.notionalUsd > maxAuto &&
@@ -153,6 +175,7 @@ export class VerdictSwarmGuardrailPolicy extends AbstractPolicy {
     VERDICT_SWARM_TOOL_NAMES.EXECUTE_SAUCERSWAP_TRADE,
     VERDICT_SWARM_TOOL_NAMES.CREATE_SCHEDULED_TRADE,
     VERDICT_SWARM_TOOL_NAMES.SIGN_SCHEDULED_TRADE,
+    VERDICT_SWARM_TOOL_NAMES.DELETE_SCHEDULED_TRADE,
   ];
 
   /** Stores the last evaluation reasons for structured diagnostics */

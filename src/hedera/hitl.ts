@@ -1,5 +1,4 @@
 import { AgentMode, type ReturnBytesResult } from '@hashgraph/hedera-agent-kit';
-import { ScheduleDeleteTransaction, ScheduleId } from '@hiero-ledger/sdk';
 import { RISK_DEFAULTS } from '@/core/constants';
 import type { EnsPolicySnapshot } from '@/core/schemas';
 import {
@@ -35,6 +34,7 @@ import {
 import {
   createHakExecutionContext,
   CreateScheduledTradeTool,
+  DeleteScheduledTradeTool,
   executeGuardedSaucerSwapTrade,
   SignScheduledTradeTool,
   type CreateScheduledTradeParams,
@@ -611,6 +611,8 @@ export async function approveHitlEscalation(input: {
         rewardToRisk: activeRecord.rewardToRisk,
         minRewardToRisk: activeRecord.minRewardToRisk,
         humanApprovedScheduleId: scheduleId,
+        humanApprovalSignTxId: signTxId,
+        humanApprovalVerified: true,
       },
       { hcsTopicId: input.hcsTopicId }
     );
@@ -761,12 +763,34 @@ export async function rejectHitlEscalation(input: {
   let deleteTxId: string | null = null;
   try {
     const client = getOperatorClient();
-    const deleteTx = new ScheduleDeleteTransaction().setScheduleId(
-      ScheduleId.fromString(scheduleId)
-    );
-    const response = await deleteTx.execute(client);
-    await response.getReceipt(client);
-    deleteTxId = response.transactionId.toString();
+    const operatorCfg = getOperatorConfig();
+    const deleteTool = new DeleteScheduledTradeTool();
+    const { context: deleteCtx } = createHakExecutionContext({
+      mode: AgentMode.AUTONOMOUS,
+      accountId: operatorCfg.accountId,
+      hcsTopicId: input.hcsTopicId,
+    });
+    const deleteRes = (await deleteTool.execute(client, deleteCtx, {
+      scheduleId,
+      cycleId,
+      reason: note,
+    })) as ScheduleSignToolEnvelope;
+
+    if (deleteRes.raw?.status !== 'SUCCESS' || !deleteRes.raw?.transactionId) {
+      return {
+        rejected: false,
+        scheduleId,
+        deleteTxId: deleteRes.raw?.transactionId ?? null,
+        hashscanDeleteTxUrl: deleteRes.raw?.transactionId
+          ? buildHashScanTxUrl(deleteRes.raw.transactionId)
+          : null,
+        hashscanScheduleUrl: buildHashScanScheduleUrl(scheduleId),
+        hcsReceipt: null,
+        record: activeRecord,
+        error: deleteRes.raw?.error || deleteRes.humanMessage || 'DeleteScheduledTradeTool failed',
+      };
+    }
+    deleteTxId = deleteRes.raw.transactionId;
   } catch (err) {
     return {
       rejected: false,

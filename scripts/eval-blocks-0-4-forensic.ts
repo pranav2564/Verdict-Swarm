@@ -258,11 +258,11 @@ async function main() {
       signTxId: string | null;
       hashscanSignTxUrl: string | null;
       swapResult: { transactionId?: string; hashscanTxUrl?: string } | null;
-      mirrorStatus: { signatureCount: number } | null;
+      mirrorStatus: { signaturesCount: number } | null;
     };
   }>('/api/hitl/approve', { scheduleId, executeSwapAfterSign: true });
 
-  console.log(`  HITL Co-Sign:  approved=${approveRes.result.approved} | sigs=${approveRes.result.mirrorStatus?.signatureCount} | signTx=${approveRes.result.hashscanSignTxUrl}`);
+  console.log(`  HITL Co-Sign:  approved=${approveRes.result.approved} | sigs=${approveRes.result.mirrorStatus?.signaturesCount} | signTx=${approveRes.result.hashscanSignTxUrl}`);
   console.log(`  HITL Swap Tx:  ${approveRes.result.swapResult?.hashscanTxUrl}`);
   console.log(`  HITL ENSv2:    resolvedFromChain=${approveRes.ensPolicy.resolvedFromChain}, topic=${approveRes.ensPolicy.hcsTopicId}`);
 

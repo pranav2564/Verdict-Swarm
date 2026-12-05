@@ -196,8 +196,14 @@ export function reconcileHitlQueueFromChain(
     const hcsVerdict = verdictByScheduleId.get(scheduleId);
     const hcsRes = resolutionByScheduleId.get(scheduleId);
 
-    // Anti-spoofing guard: if Mirror Node data exists and does NOT match our Operator + memo, drop it.
+    // Anti-spoofing guard:
+    // 1. If Mirror Node data exists and does NOT match our Operator + VerdictSwarm memo, drop it.
+    // 2. For cold-start candidates NOT present in warm server memory, REQUIRE Mirror Node
+    //    verification so forged HCS-only schedule IDs cannot inject bogus entries into the queue.
     if (mirror && !isAuthenticOperatorHitlSchedule(mirror, input.operatorAccountId)) {
+      continue;
+    }
+    if (!mem && !mirror) {
       continue;
     }
 
