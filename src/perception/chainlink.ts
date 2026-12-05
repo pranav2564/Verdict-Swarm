@@ -7,8 +7,8 @@ const AGGREGATOR_V3_ABI = parseAbi([
 ]);
 
 /**
- * Verified Chainlink Data Feed contracts deployed on Hedera Testnet (Chain ID 296).
- * Matches `chainlink-pricefeed-plugin` registry.
+ * Verified Chainlink AggregatorV3 Data Feed contracts deployed on Hedera Testnet (Chain ID 296).
+ * Queried directly via `viem` JSON-RPC (`latestRoundData` + `decimals`).
  */
 export const HEDERA_TESTNET_CHAINLINK_FEEDS = {
   'HBAR/USD': '0x59bc155eb6c6c415fe43255af66ecf0523c92b4a',

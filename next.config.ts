@@ -6,7 +6,6 @@ const nextConfig: NextConfig = {
   serverExternalPackages: [
     '@hiero-ledger/sdk',
     '@hashgraph/hedera-agent-kit',
-    '@hashgraph/hedera-agent-kit-ai-sdk',
     '@x402/hedera',
     '@hashgraphonline/standards-sdk',
   ],
