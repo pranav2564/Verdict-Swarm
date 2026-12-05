@@ -22,7 +22,7 @@
 | **Block 3** | HAK v4 `AbstractPolicy` + `BaseTool` + SaucerSwap V2 Swap + HITL Scheduled Tx + HCS + Orchestrator + **Blocks 0–3 Forensic Audit** | `DONE & AUDITED` *(Dec 5, 11:44 AM)* | `typecheck` ✅ · `test` 45/45 ✅ · `build` (2.1s Turbopack) ✅ · zero-spoof full-stack E2E (`12/12` live Gemini, `0` fallbacks, Approve + Reject HITL) ✅ | `src/hedera/{client,policies,saucerswap-v2-exec,hcs-audit,tools,hitl-store,hitl}.ts`, `src/orchestrator/run-cycle.ts`, `src/app/api/{cycle/run,hitl/approve,hitl/reject,audit}/route.ts`, `scripts/{setup-hedera,test-block3-live,eval-blocks-0-3}.ts`, `tests/{policies,orchestrator-and-audit,smoke,sizing-engine}.test.ts`; live HCS Topic `0.0.11740516` (15 msgs); full-stack clean cycle: Blocky402 `0.0.7162784@1796451194.385159555` + SaucerSwap V2 `0.0.11726910@1796451196.635354610` (`0.258943+ USDC` verified on Mirror Node); HITL Approve `0.0.11740581` (`sigs=2`) & HITL Reject `0.0.11740863` (`deleted=true`) |
 | **Block 4** | ERC-8004/HCS-14 Reputation + ENSv2 Sepolia (ENSIP-25/26, dynamic `risk.*`, EAC revert proof) + **Blocks 0–4 Forensic Audit** | `DONE & AUDITED` *(Dec 5, 1:23 PM)* | `typecheck` ✅ · `test` 58/58 (11 files) ✅ · `build` (3.0s Turbopack) ✅ · **6/6 zero-spoof full-stack live E2E** (`16/16` live Gemini, `0` fallbacks, `$250→$180→$250` live Sepolia cap mutation, fair `event`-only slash) ✅ | `src/core/ens-policy.ts`, `src/core/reputation.ts` (multiplicative bisection), `src/hedera/erc8004.ts`, `src/ens/{client,resolver,eac-proof}.ts`, `src/app/api/ens/{resolve,test-eac-revert}/route.ts`, `src/app/api/hitl/{approve,reject}/route.ts` (live ENSv2), `scripts/{setup-hedera,setup-ensv2,test-eac-revert,eval-block4-live,eval-blocks-0-4-forensic}.ts`, `tests/{erc8004-reputation,ens-policy,red-team,corroborator}.test.ts`; Hedera ERC-8004 NFTs `#323` (`macro`), `#324` (`event`), `#325` (`orderbook`), `#326` (`redteam`) + 4 HCS-14 `uaid:aid:...`; Sepolia ENSv2 `verdictswarm.eth` (`0x3cb4f9...`) + `PermissionedResolver` `0xa89a3Db7A00909BE882a5c65d55210a24e37885E` + `UserRegistry` `0xCbB6a5b09D0767378d299CA5cab6A310bB10DFFa` + 4/4 ENSIP-25 bidirectional verified; live zero-hardcode Sepolia mutation (`0x87390a...`→`$180`, `0x99b4b7...`→`$250`); live Sepolia EAC `EACUnauthorizedAccountRoles` revert (`0x0a45597af35b79a0868992caccb9bf4563659d0068b06aa0015b63f857d4627b`); Scenario A live Blocky402 (`0.0.7162784@1796457042.255375222`) + SaucerSwap V2 (`0.0.11726910@1796457045.581187800`) + HCS `#21`; Scenario B1 fair `event`-only slash (`28.24%→24.49%`, `macro` `35.22%→37.41%`); Scenario B2 `$0` x402 block (`7.88%` spread, HCS `#23`); Scenario C HITL Schedule `0.0.11741959` (`$388.46 > $250` at `10.61%` vol) co-signed (`0.0.11726942@1796457150.466631392`) + SaucerSwap V2 (`0.0.11726910@1796457155.235074405`); live `/api/audit` scores `{macro:111, event:70, orderbook:112}` |
 | **Block 5** | Verdict Swarm Split-Screen Command Center UI (`src/app/page.tsx` + `src/components/*` + `src/lib/dashboard-*`) | `DONE & VERIFIED` *(Dec 5, 3:02 PM)* | `typecheck` ✅ · `test` 63/63 (12 files) ✅ · `build` (3.2s Turbopack, 140 kB First Load JS) ✅ · **Live Browser E2E + Visual Parity (1440px & 1280px, 0 console/hydration errors)** ✅ | **Editorial Swiss Quant** dark-mode-only UI (`Newsreader` + `Inter` + `JetBrains Mono` on `#000000`/`#080707`/`#0d0c0b`, `#eeece4`, jade `#3fb27f`, vermilion `#ee5228`, brass `#d4a24c`): `src/lib/dashboard-{types,helpers}.ts`, `src/app/{layout.tsx,globals.css,page.tsx}`, `src/components/{CommandCenterClient,TopHeader,ScenarioControlBand,NaiveBotPanel,DecisionDeck,BottomWorkspace,ProofTelemetryChart,MarketFeedsDrawer,ProvenanceInspectorModal}.tsx`, `tests/ui-helpers.test.ts` (5 tests). Verified live via headless Chrome CDP against `pnpm start`: zero-hardcode Sepolia ENSv2 (`$250`, 4/4 ENSIP-25, `?fresh=1`), Market Feeds drawer (Pyth Pro Lazer 7 feeds + Chainlink + SaucerSwap V3 Book #1), Scenario A (`APPROVE_AUTONOMOUS` `$142.95`, Blocky402 `0.25 HBAR`, SaucerSwap V2 `0.0.11726910-1796462593-196299630`, HCS `#30`, Provenance `0.0000%` error), Scenario B1 (full-bleed vermilion Naive trap `-$40` vs `$500` saved, live `event` slash `25.2→23.2%`), Scenario B2 (`8.13%`/`8.46%` divergence blocked at `$0.00` x402), Scenario C (`ESCALATE_HITL` `$378.75`, Schedule `0.0.11743097`, expanded `RETURN_BYTES`, live Human Co-Sign → `APPROVED`), Proof Ledger Recharts (22 bar paths + Mirror Node HCS rows), and live Sepolia EAC revert (`EACUnauthorizedAccountRoles`, tx `0xed3dcd7f8cb9993511d82c3c81f9fe3db3780dbf98840221439c0fb700930eb0`) |
-| **Block 6** | Cleanup, Serverless HITL Hardening, SSE + Auto-Run + Public x402 Underwrite, Vercel Testnet Deploy, ENSIP-26 Live URL & Rigorous User QA | `IN_PROGRESS (HARDENED & PUSHED — AWAITING VERCEL DEPLOY + QA)` *(Dec 5, 6:26 PM)* | `typecheck` ✅ · `test` 78/78 (14 files) ✅ · `build` (3.3s Turbopack, 141 kB First Load JS) ✅ · **Live Cold-Start Smoke (`pnpm start`)** ✅ (`5` HITL schedules hydrated from Mirror Node + HCS, `12` live SSE stage events -> `HCS #39` `8.29%` `$0` x402 block, live Blocky402 `402` challenge `feePayer=0.0.7162784` on `/api/x402/underwrite`) | Deleted 4 superseded dev scripts (`test-block{2,3}-live`, `eval-blocks-0-3`, `eval-block4-live`); added `src/core/app-url.ts` (zero `localhost` ENSIP-26 leaks), `--endpoints-only` mode in `scripts/setup-ensv2.ts`, `maxDuration=60/30` on all 10 API routes, Mirror Node + HCS cold-start HITL hydration (`src/hedera/{hitl-store,hitl}.ts`, backward-compatible HCS risk metadata in `src/core/schemas.ts`), real-time SSE stepper (`POST /api/cycle/stream` + `onProgress` in `run-cycle.ts`), 60s Auto-Run toggle (`ScenarioControlBand.tsx` + `CommandCenterClient.tsx`), shared Blocky402 gate (`src/x402/blocky402-gate.ts`), and public x402 Verdict-as-a-Service (`GET/POST /api/x402/underwrite`, `src/x402/underwrite-handler.ts`); new tests `tests/{hitl-hydration,underwrite}.test.ts` (15 tests). **Next:** User deploys via Vercel Dashboard → run `setup-ensv2.ts --endpoints-only` with live URL → User 10-part Testnet QA pass |
+| **Block 6** | Cleanup, Serverless HITL Hardening, SSE + Auto-Run + Public x402 Underwrite, **Full 14-Finding Forensic Audit Remediation**, Vercel Testnet Deploy & QA | `IN_PROGRESS (ALL 14 AUDIT FIXES VERIFIED — READY FOR VERCEL DEPLOY)` *(Dec 5, 7:46 PM)* | `typecheck` ✅ · `test` **101/101 (16 files, 1.77s)** ✅ · `build` (3.3s Turbopack, 141 kB First Load JS) ✅ · **Live Post-Fix E2E** ✅ (CoinDesk RSS 4 live articles + 6/6 `pyth-lazer` + Kraken 3rd spot venue; Scenario A `4/4` live Gemini `$28.52` Blocky402 `0.0.7162784@1796479733.073770611` + SaucerSwap V2 `0.0.11726910@1796479735.212465403` + HCS `#58`; Scenario B1 `4/4` live Gemini `0/40` CoinTelegraph+Decrypt RSS wire scan + fair `event`-only slash + HCS `#59`; Scenario C `4/4` live Gemini `$384.19` Schedule `0.0.11746765` HCS `#64` + live `DeleteScheduledTradeTool` reject `0.0.11726910@1796480148.760418479` HCS `#66`; `/icon.svg` HTTP 200) | Removed 6 unused packages (`hak-pyth-plugin`, `chainlink-pricefeed-plugin`, `hak-saucerswap-plugin`, `@hashgraph/hedera-agent-kit-ai-sdk`, `graphql`, `lucide-react`); added `src/perception/rss-parser.ts` (keyless CoinDesk/CoinTelegraph/Decrypt RSS), Kraken 3rd HBAR spot venue & `pyth-lazer` feedSource (zero Chainlink self-fallback), `DeleteScheduledTradeTool` (`BaseTransactionTool`) + verified `humanApprovedScheduleId` + policy-driven `underwrite-handler.ts` + Mirror-verified `reconcileHitlQueueFromChain`, volatility-honest `computeDynamicDrawdownBudgetUsd` (`3×`/`40×` cap, zero `sigma_realized` cancellation), raw LLM geometry + 1-retry in `strategists.ts`, strict `claimedMetric`/required numeric `claimedValue` provenance & isolated `HALLUCINATION_SLASH`, dynamic ERC-8004 chart IDs, `src/app/icon.svg`, StrictMode-safe Auto-Run, `.desk-dir` nowrap, `MarketFeedsDrawer` symbol order, `docs/01` & `docs/02` 100% factual alignment, and new `tests/{blocky402-gate,run-cycle}.test.ts` (+23 new tests). **Next:** Deploy to Vercel → run `setup-ensv2.ts --endpoints-only` with live URL → User QA pass |
 | **Block 7** | Hedera Mainnet Preflight (`295`), Config-Driven Mainnet Cutover & Live Mainnet Demo Verification *(Sepolia ENSv2 stays on Sepolia `11155111`)* | `PENDING` | — | Preflight probe (Blocky402 mainnet, ERC-8004 `295`, Chainlink mainnet, SaucerSwap V2 `0.0.3045981`), `HEDERA_NETWORK=mainnet` provisioning, mainnet E2E + HashScan mainnet proof bookmarks |
 | **Submit** | 5-Min Demo Video + Polished `README.md` + ETHGlobal Portal Submit (by Dec 6 9:45 PM) | `PENDING` | — | — |
 
@@ -46,7 +46,7 @@ sequenceDiagram
     participant HED as Layer 4: Hedera Testnet (SaucerSwap / Schedule / HCS / ERC-8004)
 
     UI->>ENS: Resolve verdictswarm.eth & subnames (dynamic risk.max_notional, risk.min_rr, HCS topic)
-    UI->>PERC: Capture immutable MarketSnapshot (Pyth Hermes, Chainlink, SaucerSwap V3 depth, News/Chaos)
+    UI->>PERC: Capture immutable MarketSnapshot (Pyth Pro Lazer, independent HBAR spot, Chainlink, SaucerSwap V3 /books+/depth, CoinDesk RSS/Chaos)
     PERC-->>DESKS: Pass read-only MarketSnapshot + SnapshotHash
     par Parallel Structured Outputs (Gemini + Zod)
         DESKS->>DESKS: Macro, Event, Orderbook desks emit provenance-tagged JSON proposals
@@ -92,7 +92,7 @@ sequenceDiagram
 ### Core Runtime & Web Stack
 - **Runtime:** Node `v22.12.0`, Package Manager: `pnpm` (`9.15.3`)
 - **Framework:** Next.js 15 (App Router, TypeScript strict mode) — unified frontend dashboard + backend orchestration + local `/api/x402/corroborate` 402-gated server in one deployable repo (easy Vercel/Render deploy for ENS live demo URL requirement).
-- **UI & Visualization:** Tailwind CSS v4, `lucide-react`, `recharts` (for live volatility/disagreement & P&L comparison charts), clean dark institutional trading-desk aesthetic.
+- **UI & Visualization:** Tailwind CSS v4, custom inline editorial SVG icons, `recharts` (for live ERC-8004 voting weights & HCS risk telemetry charts), clean Editorial Swiss Quant dark-mode-only aesthetic.
 - **Validation & Testing:** `zod` (strict runtime schemas for LLM outputs, APIs, and HCS payloads), `vitest` (deterministic math, provenance verifier, and policy unit tests).
 
 ### Required `tsconfig.json` Settings (Mandatory for `@hiero-ledger/sdk` in Next.js)
@@ -119,9 +119,9 @@ sequenceDiagram
 
 | Layer | Packages | Purpose |
 | :--- | :--- | :--- |
-| **LLM & Agents** | `ai`, `@ai-sdk/google`, `zod` | Google Gemini (`gemini-2.5-flash` for fast parallel strategist desks, `gemini-2.5-pro` or `gemini-2.5-flash` for Red-Team synthesis) via Vercel AI SDK `generateObject` / `generateText`. |
-| **Hedera Core & Agent Kit v4** | `@hiero-ledger/sdk`, `@hashgraph/hedera-agent-kit`, `@hashgraph/hedera-agent-kit-ai-sdk` | Hedera Testnet client, `BaseTool`, `BaseQueryTool`, `AbstractPolicy`, `HcsAuditTrailHook`, `AgentMode.AUTONOMOUS`, `AgentMode.RETURN_BYTES`, `ScheduleCreateTransaction`, `ScheduleSignTransaction`. |
-| **Oracles & DEX** | `hak-pyth-plugin`, `chainlink-pricefeed-plugin`, `hak-saucerswap-plugin` (or `saucer-swap-plugin`), `viem` | Pyth Hermes cross-asset reads (`SPY`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `HBAR/USD`), Chainlink feeds, SaucerSwap V3 public REST orderbook perception (`/books`, `/depth`, `/trades`), and guaranteed on-chain SaucerSwap V2 AMM swaps (`0.0.1414040`). |
+| **LLM & Agents** | `ai`, `@ai-sdk/google`, `zod` | Google Gemini (`gemini-3.5-flash-lite`) via Vercel AI SDK v7 `generateText({ output: Output.object({ schema }) })` for the 3 isolated strategist desks + Naive Comparator. (The Red-Team Critic `src/agents/red-team.ts` is **100% deterministic TypeScript**, never an LLM prompt.) |
+| **Hedera Core & Agent Kit v4** | `@hiero-ledger/sdk`, `@hashgraph/hedera-agent-kit` | Hedera Testnet client (gRPC-Web HTTPS `443`), `BaseTransactionTool`, `BaseQueryTool`, `AbstractPolicy`, `HcsAuditTrailHook`, `AgentMode.AUTONOMOUS`, `AgentMode.RETURN_BYTES`, `ScheduleCreateTransaction`, `ScheduleSignTransaction`, `ScheduleDeleteTransaction`. |
+| **Oracles & DEX** | `viem`, `@hiero-ledger/sdk`, native `fetch` | Direct **Pyth Pro (Lazer)** REST (`POST /v1/latest_price`: `VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`), independent HBAR spot (`CoinGecko` → `Binance` → `Kraken`), direct **Chainlink Hedera Testnet EVM** `AggregatorV3Interface` calls via `viem`, **SaucerSwap V3** public REST (`/books`, `/depth/:id`) + Binance/CoinGecko 24h candles, and guaranteed on-chain **SaucerSwap V2** `exactInputSingle` swaps (`0.0.1414040`). |
 | **x402 Micropayments** | `@x402/core`, `@x402/fetch`, `@x402/hedera` | `ExactHederaScheme` client + Blocky402 testnet facilitator (`https://api.testnet.blocky402.com`) for EVOI-gated HBAR (`0.0.0`) micropayments. |
 | **Agent Identity & Reputation** | `@hashgraphonline/standards-sdk`, `viem` | HCS-14 UAID derivation (`uaid:aid:...`) + Hedera Testnet EVM calls to ERC-8004 `IdentityRegistry` & `ReputationRegistry`. |
 | **ENSv2 (Sepolia)** | `viem`, `@ensdomains/ensjs` | Dynamic resolution of `verdictswarm.eth` + 4 agent subnames, `PermissionedResolver` reads, ENSIP-25/26 verification, and live Enhanced Access Control (EAC) revert proof on Ethereum Sepolia. |
@@ -152,19 +152,23 @@ Verdict-Swarm/
 │   │   ├── reputation.ts                   # ERC-8004 score -> bounded strategist weight normalization
 │   │   └── sizing-engine.ts                # S* computation, 2:1 R:R floor, >5% oracle guard, drawdown governor
 │   ├── perception/                         # LAYER 1: Read-Only Market & News Feeds
-│   │   ├── pyth.ts                         # Pyth Hermes client (SPY, XAU/USD, EUR/USD, BTC/USD, HBAR/USD)
-│   │   ├── chainlink.ts                    # Chainlink Hedera feed adapter (HBAR/USD, BTC/USD)
-│   │   ├── saucerswap-v3-feed.ts           # SaucerSwap V3 public orderbook (/books, /depth, /trades)
-│   │   ├── news-feed.ts                    # Live news adapter + labeled Chaos Simulator overlay
+│   │   ├── pyth.ts                         # Pyth Pro Lazer (VOO, QQQ, XAU, EUR, BTC, ETH) + CoinGecko/Binance/Kraken HBAR spot
+│   │   ├── chainlink.ts                    # Direct Chainlink Hedera EVM AggregatorV3 adapter (HBAR/USD, BTC/USD, ETH/USD)
+│   │   ├── saucerswap-v3-feed.ts           # SaucerSwap V3 public orderbook (/books, /depth/:id) + 24h HBAR klines
+│   │   ├── rss-parser.ts                   # Zero-dependency RSS 2.0 XML parser (CDATA + entity decoding)
+│   │   ├── news-feed.ts                    # Live keyless CoinDesk/CoinTelegraph RSS + labeled Chaos Simulator overlay
 │   │   └── snapshot.ts                     # Assembles immutable, SHA-256 hashed MarketSnapshot
-│   ├── agents/                             # LAYER 2: Competing Gemini Desks & Adversarial Red-Team
-│   │   ├── prompts.ts                      # Strict system prompts requiring [src:...] provenance tags
-│   │   ├── strategists.ts                  # Parallel Macro, Event, Orderbook strategists (generateObject)
+│   ├── agents/                             # LAYER 2: Competing Gemini Desks & Deterministic Red-Team
+│   │   ├── prompts.ts                      # Strict per-desk isolated prompts requiring [src:...] tags & exact claimedValue
+│   │   ├── strategists.ts                  # Parallel Macro, Event, Orderbook desks (AI SDK v7 generateText + Output.object, 1 retry, raw geometry)
 │   │   ├── naive-comparator.ts             # Unguarded single-agent baseline for split-screen contrast
-│   │   └── red-team.ts                     # 4-point falsification checklist + EVOI-gated x402 call
-│   ├── x402/                               # EVOI-Gated Paid Corroboration Layer
+│   │   └── red-team.ts                     # 100% deterministic TS 4-step falsification + EVOI-gated x402 call
+│   ├── x402/                               # EVOI-Gated Paid Corroboration & Public Underwriting Layer
 │   │   ├── blocky402-client.ts             # @x402/fetch + ExactHederaScheme + HBAR '0.0.0' spend controls
-│   │   └── corroborator.ts                 # Secondary verification logic served behind HTTP 402
+│   │   ├── blocky402-gate.ts               # Shared x402 v2 HTTP 402 verification & Blocky402 settlement gate
+│   │   ├── corroborator.ts                 # Independent CoinTelegraph + Decrypt RSS fail-closed corroboration engine
+│   │   ├── corroborate-handler.ts          # Shared handler for POST /api/x402/corroborate
+│   │   └── underwrite-handler.ts           # Public x402 Verdict-as-a-Service underwriting driven by VerdictSwarmGuardrailPolicy
 │   ├── hedera/                             # LAYER 3 & 4: HAK v4 Policies, Execution, HITL, HCS, ERC-8004
 │   │   ├── client.ts                       # Singleton Hedera Testnet Client (Operator + Human Co-Signer)
 │   │   ├── policies.ts                     # Custom AbstractPolicy subclasses (2-arg v4 overrides!)
@@ -227,11 +231,13 @@ export const MarketSnapshotSchema = z.object({
   chaosActive: ChaosConfigSchema,
   pyth: z.record(z.string(), z.object({
     symbol: z.string(),
+    feedId: z.string(),
     price: z.number(),
     conf: z.number(),
     publishTime: z.number(),
     change24hPct: z.number().optional(),
-  })), // Keys: 'SPY', 'XAU/USD', 'EUR/USD', 'BTC/USD', 'HBAR/USD'
+    feedSource: z.enum(['pyth-lazer', 'public-spot-fallback', 'chaos-injected']),
+  })), // Keys: 'VOO/USD', 'QQQ/USD', 'XAU/USD', 'EUR/USD', 'BTC/USD', 'ETH/USD', 'HBAR/USD' (independent spot)
   chainlink: z.record(z.string(), z.object({
     symbol: z.string(),
     price: z.number(),
@@ -409,65 +415,32 @@ From raw `hbarPriceHistory = [p_0, p_1, ..., p_n]`:
 ## 6. Protocol & Sponsor Integration Specifications
 
 ### 6.1 Hedera Agent Kit v4 (`src/hedera/policies.ts`, `src/hedera/tools.ts`)
-- **Mandatory `BaseTool` rule:** Every custom execution tool (`ExecuteSaucerSwapTradeTool`, `CreateScheduledTradeTool`, `LogVerdictHcsTool`) MUST extend `BaseTool` (and read-only tools extend `BaseQueryTool`) so HAK v4's 7-stage lifecycle triggers hooks and policies.
-- **Mandatory 2-Argument `AbstractPolicy` Signature (v4.0.0 gotcha!):**
-  ```typescript
-  import { AbstractPolicy } from '@hashgraph/hedera-agent-kit/policies';
-  import type { Context, PreToolExecutionParams, PostCoreActionParams } from '@hashgraph/hedera-agent-kit';
+- **Mandatory `BaseTransactionTool` / `BaseQueryTool` rule:** Every custom execution tool (`ExecuteSaucerSwapTradeTool`, `CreateScheduledTradeTool`, `SignScheduledTradeTool`, `DeleteScheduledTradeTool`) MUST extend `BaseTransactionTool` (and read-only `QueryHcsAuditTrailTool` extends `BaseQueryTool`) so HAK v4's 7-stage lifecycle triggers `VerdictSwarmGuardrailPolicy` and `HcsAuditTrailHook` on every single Hedera mutation (including HITL rejection deletes).
+- **Mandatory 2-Argument `AbstractPolicy` Signature (v4.2.0):**
+  - `AbstractPolicy` is imported from `@hashgraph/hedera-agent-kit` root.
+  - `shouldBlockPreToolExecution(params, method)` and `shouldBlockPostCoreAction(params, method)` take **TWO arguments**, never three.
+  - `VerdictSwarmGuardrailPolicy.relevantTools` covers `execute_saucerswap_trade`, `create_scheduled_trade`, `sign_scheduled_trade`, and `delete_scheduled_trade`.
+  - `shouldBlockPostCoreAction` enforces the 8-decimal tinybar safety cap (`0n < tinybars <= 500_000_000n` = 5.0 HBAR) to block accidental 18-decimal wei mistakes before signing.
+- **Context Wiring:** `createHakExecutionContext()` attaches `[policy, new HcsAuditTrailHook(['execute_saucerswap_trade', 'create_scheduled_trade', 'sign_scheduled_trade', 'delete_scheduled_trade'], hcsTopicId)]` in `AgentMode.AUTONOMOUS`, omitting `HcsAuditTrailHook` in `AgentMode.RETURN_BYTES` (where HAK v4 rejects it).
 
-  export class VerdictSwarmGuardrailPolicy extends AbstractPolicy {
-    name = 'VerdictSwarmGuardrailPolicy';
-    description = 'Blocks trades violating ENSv2 spend cap, 5% oracle divergence, or Red-Team falsification.';
-    relevantTools = ['execute_saucerswap_trade'];
-
-    // CRITICAL: HAK v4 takes TWO arguments (params, method), NOT three!
-    protected shouldBlockPreToolExecution(
-      params: PreToolExecutionParams,
-      method: string
-    ): boolean {
-      const args = params.rawParams as {
-        notionalUsd: number;
-        maxAutonomousNotionalUsd: number;
-        oracleDivergencePct: number;
-        attackDetected: boolean;
-        rewardToRisk: number;
-        minRewardToRisk: number;
-      };
-      if (args.attackDetected) return true;
-      if (args.oracleDivergencePct > 5.0) return true;
-      if (args.rewardToRisk < args.minRewardToRisk) return true;
-      if (args.notionalUsd > args.maxAutonomousNotionalUsd) return true;
-      return false;
-    }
-
-    protected shouldBlockPostCoreAction(
-      _params: PostCoreActionParams,
-      _method: string
-    ): boolean {
-      return false;
-    }
-  }
-  ```
-- **Context Wiring:** Attach `[new HcsAuditTrailHook(['execute_saucerswap_trade', 'create_scheduled_trade'], hcsTopicId), new VerdictSwarmGuardrailPolicy()]` to `context.hooks`.
-- **Vercel AI SDK Bridge:** Wrap tools using `@hashgraph/hedera-agent-kit-ai-sdk` alongside `@ai-sdk/google`.
-
-### 6.2 Human-in-the-Loop Escalation (`src/hedera/hitl.ts`)
+### 6.2 Human-in-the-Loop Escalation (`src/hedera/hitl.ts`, `src/hedera/hitl-store.ts`)
 When `verdict === 'ESCALATE_HITL'`:
-1. **Primary Live Path — Native Hedera Scheduled Transaction (No Browser Wallet Flakiness):**
-   - Build the target settlement `TransferTransaction` / swap call (capped at approved testnet demo notional), wrap it inside `new ScheduleCreateTransaction().setScheduledTransaction(innerTx).setScheduleMemo("VerdictSwarm HITL #" + cycleId).setAdminKey(operatorPublicKey)`.
-   - Sign & submit with the **Agent Operator Key** → returns live **`ScheduleId`** (`0.0.xxxxxx`) and `TransactionId` immediately visible on HashScan (`https://hashscan.io/testnet/schedule/{scheduleId}`).
-   - When the human reviewer clicks **Approve & Co-Sign** in the dashboard (`POST /api/hitl/approve`), the backend executes `new ScheduleSignTransaction().setScheduleId(scheduleId).freezeWith(client).sign(humanCosignerKey)` → Hedera executes the native 2-of-2 multisig transaction on-chain without needing fragile WalletConnect/HashPack extensions!
+1. **Primary Live Path — Native Hedera Scheduled Transaction (Serverless Cold-Start Resilient):**
+   - `CreateScheduledTradeTool` submits a `ScheduleCreateTransaction` debiting the Human Co-Signer Treasury → Operator Trading Wallet (`setAdminKey(operatorPublicKey)`), returning a genuinely pending on-chain **`ScheduleId`** (`0.0.xxxxxx`) clickable on HashScan.
+   - Approval (`POST /api/hitl/approve`) executes `SignScheduledTradeTool` (`ScheduleSignTransaction` signed by the Human Co-Signer key), followed by `ExecuteSaucerSwapTradeTool` with verified `humanApprovedScheduleId` + `humanApprovalSignTxId` + `humanApprovalVerified: true`.
+   - Rejection (`POST /api/hitl/reject`) executes `DeleteScheduledTradeTool` (`ScheduleDeleteTransaction` signed by Operator adminKey through `VerdictSwarmGuardrailPolicy` + `HcsAuditTrailHook`).
+   - Cold-start hydration reconciles live Hedera Mirror Node schedules + HCS audit entries (`reconcileHitlQueueFromChain`), strictly requiring Mirror Node ownership & memo verification for cold-start schedules so forged HCS-only entries are dropped.
 2. **Inspectable Payload — HAK v4 `AgentMode.RETURN_BYTES`:**
-   - Also capture the frozen base64 transaction bytes (`frozenTxBytes`) via `AgentMode.RETURN_BYTES` and expose them in the HITL inspection drawer for non-custodial verification.
+   - Also captures frozen base64 `ScheduleSignTransaction` bytes via `AgentMode.RETURN_BYTES` (and re-derives locally on cold starts) for non-custodial verification in the HITL drawer.
 
 ### 6.3 Live DeFi Perception & Execution — SaucerSwap V3 REST + V2 AMM (`src/perception/saucerswap-v3-feed.ts`, `src/hedera/saucerswap-v2-exec.ts`)
-- **SaucerSwap V3 Orderbook Public REST API (`https://testnet-orderbook-api.saucerswap.finance`) — Layer 1 Perception (Zero Auth Required, Serverless-Safe):**
-  - `GET /books` → discover active `WHBAR/USDC` testnet orderbook ID.
-  - `GET /depth/:orderbookId` → live bids, asks, mid-price, spread (bps), and bid/ask imbalance ratio (polled via REST instead of WebSockets so Vercel serverless functions stay stateless and rock-solid).
-  - `GET /trades/:orderbookId` → recent trade tape for volatility/price sanity.
-  - *(Note: V3 authenticated JWT/EIP-712 limit-order placement is intentionally omitted from the 51-hour MVP to eliminate off-chain unfilled-order risk and auth plumbing overhead.)*
+- **SaucerSwap V3 Orderbook Public REST API (Serverless-Safe, Zero Auth):**
+  - `GET /books` → discover active `HBAR/USDC` orderbook (`testnet-orderbook-api.saucerswap.finance`, with read-only perception fallback to `https://orderbook-api.saucerswap.finance` when testnet returns `503`).
+  - `GET /depth/:orderbookId` → live bids, asks, mid-price, spread (bps), and bid/ask imbalance ratio.
+  - Realized volatility ($\sigma_{\text{realized}}$) is computed from live 24h hourly HBAR candles (`Binance` klines → `CoinGecko` market chart fallback).
+  - *(Note: V3 authenticated JWT/EIP-712 limit-order placement is intentionally omitted from the MVP to eliminate off-chain unfilled-order risk.)*
 - **Guaranteed On-Chain Settlement — SaucerSwap V2 AMM Swap (`0.0.1414040`):**
-  - Every `APPROVE_AUTONOMOUS` cycle executes a real live testnet swap via **SaucerSwap V2 SwapRouter (`0.0.1414040`)** (using `hak-saucerswap-plugin` / `saucer-swap-plugin` or direct `ContractExecuteTransaction` calling `swapExactETHForTokens` with 8-decimal tinybar adjustment).
+  - Every `APPROVE_AUTONOMOUS` cycle (and every approved HITL escalation with full risk metadata) executes a live testnet swap via `ContractExecuteTransaction` calling SaucerSwap V2 SwapRouter (`0.0.1414040`) **`exactInputSingle`** (payable native HBAR wrapped to `WHBAR 0.0.15058` → `USDC 0.0.429274` fee `1500`, automatic fallback to `SAUCE 0.0.1183558` fee `3000`, 8-decimal tinybars, `amountOutMinimum: 0n` for repeatable testnet demo settlement proofs).
   - **Result:** 100% of approved trades land immediately on-chain with a confirmed HashScan transaction hash (`https://hashscan.io/testnet/transaction/{txId}`).
 
 ### 6.4 Blocky402 x402 EVOI-Gated Paid Data (`src/x402/`)
@@ -570,7 +543,7 @@ Every item below has caused real hackathon failures in late 2026; follow these s
 | :--- | :--- | :--- |
 | **1** | **Unfilled SaucerSwap V3 Limit Orders Leave No HashScan Tx** | Use **SaucerSwap V3 REST API** for live orderbook depth/spread perception and execute all approved trades live on **SaucerSwap V2 SwapRouter (`0.0.1414040`)** so every trade yields a confirmed HashScan tx hash. |
 | **2** | **Bonzo Lend Paused & Hedera Agent Accounts Partner-Only** | Do **not** import `@bonzofinancelabs/hak-bonzo-plugin` or rely on Agent Accounts. Use HAK v4 `AbstractPolicy` + Native Scheduled Transactions + `RETURN_BYTES` today; mention Agent Accounts as post-hackathon custody upgrade. |
-| **3** | **Pyth On-Chain Testnet Gaps & 8-Decimal Tinybars** | Use **Pyth Hermes API (`hak-pyth-plugin`)** for broad macro feeds (`SPY`, `XAU/USD`, `EUR/USD`). Whenever touching Hedera EVM / Solidity contracts, convert using **8-decimal tinybars (`1 HBAR = 10^8 tinybars`)**, NOT 18-decimal wei! |
+| **3** | **Pyth On-Chain Testnet Gaps & 8-Decimal Tinybars** | Use direct **Pyth Pro (Lazer)** REST (`VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`) + independent live HBAR spot (`CoinGecko` → `Binance` → `Kraken`, never copying Chainlink). Whenever touching Hedera EVM / Solidity contracts, convert using **8-decimal tinybars (`1 HBAR = 10^8 tinybars`)**, NOT 18-decimal wei! |
 | **4** | **Blocky402 Disables Native HBAR (`0.0.0`) by Default** | Explicitly opt in via `setSpendControls({ allowedAssets: [{ network: 'hedera:testnet', asset: '0.0.0', maxAmountPerPayment }] })` and dynamically inspect `GET https://api.testnet.blocky402.com/supported` for the live `feePayer`. |
 | **5** | **HAK v4 2-Arg Hooks, `BaseTool` & Next.js `tsconfig`** | Always pass **2 arguments** to `shouldBlockPreToolExecution` / `shouldBlockPostCoreAction`; inherit all custom tools from `BaseTool` / `BaseQueryTool`; enable `esModuleInterop: true` & `allowSyntheticDefaultImports: true` in `tsconfig.json`. |
 | **6** | **UI Bypassing Agent Policy Engine** | Route every `/api/cycle/run` and `/api/hitl/*` call through the exact same `DeterministicHub` + `VerdictSwarmGuardrailPolicy` instance. |
@@ -584,7 +557,7 @@ Every item below has caused real hackathon failures in late 2026; follow these s
 ### Dashboard Layout (`src/app/page.tsx`)
 Designed for maximum clarity during the 5-minute judge demo:
 1. **Top Bar (Live Telemetry & ENSv2 Governance Ribbon):**
-   - Live Pyth cross-asset ticker (`SPY`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `HBAR/USD`), Chainlink `HBAR/USD`, live Pyth-vs-Chainlink divergence badge (`0.2% OK` / `7.9% ANOMALY`).
+   - Live `HBAR/USD` spot price + Pyth/Spot-vs-Chainlink divergence badge (`0.2% OK` / `7.9% ANOMALY`) + slide-out Market Feeds Drawer (`VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`, `HBAR/USD`, Chainlink, SaucerSwap V3 Book #1, CoinDesk RSS headlines).
    - Live ENSv2 Sepolia badge showing dynamically resolved `risk.max_notional`, `risk.min_rr`, and `hedera.hcs_topic` (with clickable Sepolia ENS links).
 2. **Action & Chaos Control Strip:**
    - Primary button: **"Run Live Cycle (Scenario A)"**

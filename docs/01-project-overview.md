@@ -44,18 +44,18 @@ Verdict Swarm mirrors how real institutional trading desks and risk committees o
 ```mermaid
 flowchart TD
     subgraph L1["Layer 1: Live Perception (Read-Only Data Plane)"]
-        P1["Pyth Hermes Oracles - SPY, XAU/USD, EUR/USD, BTC, HBAR"]
-        P2["Chainlink Price Feeds - HBAR/USD, BTC/USD"]
-        P3["SaucerSwap V3 Orderbook - Live Depth, Spread, Imbalance"]
-        P4["Breaking News Feed + Labeled Chaos Simulator"]
+        P1["Pyth Pro Lazer Oracles - VOO/USD, QQQ/USD, XAU/USD, EUR/USD, BTC/USD, ETH/USD + Independent HBAR Spot"]
+        P2["Chainlink Price Feeds - HBAR/USD, BTC/USD, ETH/USD (Hedera Testnet EVM)"]
+        P3["SaucerSwap V3 Orderbook - Live /books & /depth Depth, Spread, Imbalance"]
+        P4["Live Keyless RSS Wire (CoinDesk) + Labeled Chaos Simulator"]
     end
 
-    subgraph L2["Layer 2: Competing Swarm & Adversarial Challenge (Probabilistic LLM Plane)"]
+    subgraph L2["Layer 2: Competing Swarm & Deterministic Red-Team (Gemini + Pure TS)"]
         S1["Macro Strategist (macro.verdictswarm.eth)"]
         S2["Event & News Strategist (event.verdictswarm.eth)"]
         S3["Orderbook Strategist (orderbook.verdictswarm.eth)"]
-        RT["Red-Team Critic & EVOI Gate (redteam.verdictswarm.eth)"]
-        X402["x402 Paid Corroboration API (Blocky402 HBAR)"]
+        RT["Deterministic Red-Team Critic & EVOI Gate (redteam.verdictswarm.eth)"]
+        X402["x402 Paid Corroboration API (Blocky402 HBAR · CoinTelegraph + Decrypt RSS)"]
     end
 
     subgraph L3["Layer 3: Deterministic Risk & Guardrails (Pure TypeScript + HAK v4)"]
@@ -88,31 +88,31 @@ flowchart TD
 
 #### Layer 1 — Live Perception (The Eyes)
 Four independent live data streams are pulled into a single immutable, timestamped `MarketSnapshot` before any LLM runs:
-1. **Pyth Hermes API (`hak-pyth-plugin`):** Real-time cross-asset feeds—US Equities (`SPY`), Gold (`XAU/USD`), Forex (`EUR/USD`), Bitcoin (`BTC/USD`), and Hedera (`HBAR/USD`). This gives our agents real macro awareness (e.g., risk-on equity rallies or dollar drops).
-2. **Chainlink Price Feeds (`chainlink-pricefeed-plugin`):** Independent decentralized crypto oracle feeds (`HBAR/USD`, `BTC/USD`) used as a cross-oracle sanity check against Pyth.
-3. **SaucerSwap V3 Orderbook API:** Live bid/ask depth, mid-price, bid-ask spread, and orderbook imbalance on Hedera Testnet.
-4. **Breaking News Feed (+ Labeled Chaos Injector):** Live headlines plus an explicitly labeled red-team chaos testing panel so judges can inject simulated attacks (fake breaking news or an 8% spoofed oracle spike) on command.
+1. **Pyth Pro (Lazer) API + Independent HBAR Spot:** Batched 200ms cross-asset feeds (`VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`) via Pyth Pro Lazer, paired with an independent live `HBAR/USD` spot benchmark across three separate venues (CoinGecko → Binance → Kraken; never copied from Chainlink).
+2. **Chainlink Price Feeds (Hedera Testnet EVM via `viem`):** Independent decentralized on-chain `AggregatorV3Interface` feeds (`HBAR/USD`, `BTC/USD`, `ETH/USD`) used as a cross-oracle sanity check.
+3. **SaucerSwap V3 Orderbook Public REST API (`/books`, `/depth/:id`):** Live bid/ask depth, mid-price, bid-ask spread, and orderbook imbalance, alongside 24h Binance/CoinGecko HBAR candles for realized volatility ($\sigma_{\text{realized}}$).
+4. **Live Keyless RSS News Feed (+ Labeled Chaos Injector):** Live CoinDesk RSS headlines (with CoinTelegraph fallback) plus an explicitly labeled red-team chaos testing panel so judges can inject simulated attacks (fake breaking news or an 8% spoofed oracle spike) on command.
 
-#### Layer 2 — Competing Desks & Red-Team EVOI Gate (The Debate & Fact-Checker)
-Instead of one monolithic agent, we run **three independent specialist strategists** in parallel—each blind to the others' drafts—plus one **Adversarial Red-Team Critic**:
-- **Macro Cross-Asset Strategist (`macro.verdictswarm.eth`):** Watches SPY, Gold, EUR/USD, BTC, and HBAR to detect cross-market regime shifts (e.g., equities + BTC breaking upward while USD weakens).
-- **Event & News Strategist (`event.verdictswarm.eth`):** Reads breaking news headlines for catalysts affecting HBAR and Hedera markets. *(This is intentionally the desk most exposed to information injection attacks!)*
-- **Microstructure / Orderbook Strategist (`orderbook.verdictswarm.eth`):** Analyzes SaucerSwap V3 orderbook depth, bid-ask skew, and spread tightness to evaluate execution quality and short-term orderflow.
+#### Layer 2 — Competing Desks & Deterministic Red-Team EVOI Gate (The Debate & Fact-Checker)
+Instead of one monolithic agent, we run **three independent specialist strategists** in parallel (`gemini-3.5-flash-lite` via Vercel AI SDK v7 `generateText({ output: Output.object({ schema }) })`)—each blind to the others' drafts with strict per-desk information isolation—plus a **100% Deterministic TypeScript Red-Team Critic**:
+- **Macro Cross-Asset Strategist (`macro.verdictswarm.eth`):** Watches Pyth Pro Lazer (`VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`) and Chainlink Hedera benchmarks (zero visibility into breaking news).
+- **Event & News Strategist (`event.verdictswarm.eth`):** Reads breaking news headlines + HBAR spot for event catalysts. *(Intentionally the desk most exposed to information injection attacks!)*
+- **Microstructure / Orderbook Strategist (`orderbook.verdictswarm.eth`):** Analyzes SaucerSwap V3 orderbook depth, bid-ask skew, spread tightness, and Chainlink HBAR/USD (zero visibility into breaking news).
 
-Every strategist outputs a **strict Zod-validated JSON proposal** containing:
+Every strategist outputs a **strict Zod-validated JSON proposal** (passed unaltered—zero silent target/stop clamping—into the deterministic math hub) containing:
 - Direction (`LONG`, `SHORT`, or `HOLD`) and a probability distribution `[P(LONG), P(SHORT), P(HOLD)]` summing to `1.0`
 - Entry price, target price, and stop-loss price
 - Conviction score (`0.0` to `1.0`)
-- **Inline provenance tags** on every numeric claim (e.g., `"HBAR is $0.1820 [src:pyth:HBAR/USD@1733310000] with 2.4x bid depth [src:saucerswap:depth@1733310000]"`)
+- **Inline provenance tags** on every claim (`[src:<provider>:<key>@<ts>]`), with mandatory `claimedMetric` alignment and mandatory exact numeric `claimedValue` on all `pyth`, `chainlink`, and `saucerswap` feeds.
 
-Next, the **Red-Team Critic (`redteam.verdictswarm.eth`)** does **not** try to agree—its sole job is to **falsify** the leading proposal using a deterministic + LLM 4-point audit:
-1. **Free Provenance Audit ($0):** Deterministic TypeScript verifies every `[src:...]` tag against the raw `MarketSnapshot`. Any invented or mismatched number is flagged immediately as *Hallucinated Precision*.
-2. **Free Cross-Oracle Consistency Audit ($0):** Compares Pyth HBAR/USD vs. Chainlink HBAR/USD vs. SaucerSwap V3 mid-price. If spread exceeds **5%**, it flags an immediate *Oracle Anomaly* (Bonzo-style protection).
+Next, the **Deterministic Red-Team Critic (`redteam.verdictswarm.eth`, `src/agents/red-team.ts`)** does **not** run a sycophantic LLM chat—it executes a **100% deterministic TypeScript 4-step falsification audit**:
+1. **Free Provenance Audit ($0):** Verifies every `[src:...]` tag, `claimedMetric`, timestamp drift (`<= 600s`), and numeric precision (`<= 0.5%` error) against the raw `MarketSnapshot`. Any invented, omitted, or mismatched number is flagged immediately as *Hallucinated Precision* and isolated strictly to the offending desk.
+2. **Free Cross-Oracle Consistency Audit ($0):** Compares independent HBAR spot vs. Chainlink HBAR/USD vs. SaucerSwap V3 mid-price (when spread $\le 300\text{ bps}$). Missing dual-oracle coverage or divergence $>5\%$ flags an immediate *Oracle Anomaly* (Bonzo-style protection).
 3. **EVOI Economic Data Gate:** Should the Red-Team spend real HBAR via **Blocky402 (x402)** to buy external corroborating intelligence?
    - If free checks *already* proved the proposal is a trap → **don't waste money** (`EVOI = $0`).
    - If the trade size is tiny → **don't waste money** (`EVOI <= fee`).
-   - Only if the expected loss avoided or edge gained **strictly exceeds the x402 fee** does the Red-Team settle a real Hedera testnet HBAR payment via Blocky402 to query the corroborating news/flow verification API!
-4. **Structured Risk Penalty ($r_{\text{red}}$):** Outputs a risk penalty score (`0.0` = clean, up to `1.0` = falsified/attack) and itemized findings.
+   - Only if the expected loss avoided or edge gained **strictly exceeds the x402 fee** does the Red-Team settle a real `0.25 HBAR` Hedera testnet payment via Blocky402 to query `/api/x402/corroborate` (which cross-checks independent **CoinTelegraph RSS + Decrypt RSS** Tier-1 wires, fails closed if wires are unavailable for extraordinary claims, and checks Pyth-vs-Chainlink BTC/USD macro divergence).
+4. **Structured Risk Penalty ($r_{\text{red}}$):** Outputs a deterministic risk penalty score (`0.05`–`0.45` clean, `1.0` falsified/attack) and fair fooled-agent attribution for ERC-8004 reputation slashing.
 
 #### Layer 3 — Deterministic Risk Hub & HAK v4 Guardrails (The Judge & Vault Door)
 Pure TypeScript math takes over—no LLM can edit these calculations:
@@ -129,8 +129,8 @@ Pure TypeScript math takes over—no LLM can edit these calculations:
 
 #### Layer 4 — Three-Tier Settlement, Immutable Proof & Identity (The Ledger)
 Every cycle ends in one of three verifiable on-chain outcomes:
-1. **`APPROVE_AUTONOMOUS` (Size $\le$ Autonomy Cap):** Executes live on Hedera Testnet via **SaucerSwap V2 AMM SwapRouter (`0.0.1414040`)**, informed by live **SaucerSwap V3 Orderbook** depth—guaranteeing an immediate, confirmed on-chain settlement transaction hash on HashScan.
-2. **`ESCALATE_HITL` (Size $>$ Autonomy Cap):** Automatically exits `AUTONOMOUS` mode and routes to **Human-in-the-Loop approval** via a **Native Hedera Scheduled Transaction** multisig (visible on HashScan, co-signed in UI by the human reviewer) while also exposing an inspectable **HAK v4 `RETURN_BYTES`** frozen-transaction payload.
+1. **`APPROVE_AUTONOMOUS` (Size $\le$ Autonomy Cap):** Executes live on Hedera Testnet via **SaucerSwap V2 AMM SwapRouter (`0.0.1414040`)** (`exactInputSingle`, payable native HBAR → USDC with SAUCE pool fallback, 8-decimal tinybars, `amountOutMinimum: 0n` testnet demo settlement), informed by live **SaucerSwap V3 Orderbook** depth—guaranteeing an immediate, confirmed on-chain settlement transaction hash on HashScan.
+2. **`ESCALATE_HITL` (Size $>$ Autonomy Cap):** Automatically exits `AUTONOMOUS` mode and routes to **Human-in-the-Loop approval** via a **Native Hedera Scheduled Transaction** multisig (created, co-signed, or deleted strictly via HAK v4 `BaseTransactionTool` wrappers) while also exposing an inspectable **HAK v4 `RETURN_BYTES`** frozen-transaction payload.
 3. **`BLOCKED / DECLINED` (Trap or Failed Risk Floor):** Halts inside `AbstractPolicy` with **$0 capital lost**, writes the full falsification proof to **HCS**, and updates the fooled strategist's **ERC-8004 Reputation Registry** record on Hedera Testnet.
 
 Meanwhile, **ENSv2 on Ethereum Sepolia** anchors human-readable identity (`verdictswarm.eth` + 4 subnames), binds each name to its Hedera ERC-8004 `agentId` (**ENSIP-25**), publishes agent context/endpoints (**ENSIP-26**), and locks spending caps via **Enhanced Access Control (EAC)** so an agent key can read its own limits—but any attempt by the agent to raise its own spending cap **reverts on-chain**.
@@ -144,16 +144,16 @@ To make sure you can walk anyone through Verdict Swarm effortlessly, here are th
 ### Case Study A: Approved Autonomous Trade (Macro + Orderbook Confluence)
 
 **The Setup:**
-- Autonomy Cap (`risk.max_notional` fetched live from `redteam.verdictswarm.eth` on Sepolia ENSv2): **$250 USD** (equivalent HBAR notional on testnet)
-- Current Drawdown Budget ($B_{\text{drawdown}}$): **$1,000**
-- x402 Corroboration Fee ($c_{\text{x402}}$): **$0.05** (settled in HBAR via Blocky402)
+- Autonomy Cap (`risk.max_notional` fetched live from `verdictswarm.eth` on Sepolia ENSv2): **$250 USD** (1:100 scaled HBAR execution notional on testnet)
+- Volatility-Independent Drawdown Budget ($B_{\text{drawdown}} = 3 \times \text{risk.max\_notional}$): **$750**
+- x402 Corroboration Fee ($c_{\text{x402}}$): **$0.05** (`0.25 HBAR` settled live via Blocky402)
 - Current ERC-8004 Strategist Weights: Macro = `0.38`, Event = `0.28`, Orderbook = `0.34` (sum = `1.00`)
 
 **Step 1 — Live Perception Snapshot (`t = 0s`):**
-- Pyth Hermes reports: `SPY = $602.40 (+0.9%)`, `XAU/USD = $2,740 (+0.4%)`, `EUR/USD = 1.0840 (+0.3%)`, `BTC/USD = $98,500 (+2.1%)`, `HBAR/USD = $0.2000`.
-- Chainlink reports: `HBAR/USD = $0.2004` (divergence vs. Pyth = **0.20%** — healthy, well below 5%).
-- SaucerSwap V3 Orderbook (`WHBAR/USDC`) reports: Mid-price = `$0.2002`, tight spread (`0.15%`), bid depth is `2.3x` ask depth.
-- News feed reports: *"Enterprise payments pilot expands settlement volume on Hedera."*
+- Pyth Pro (Lazer) reports: `VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`, paired with independent live `HBAR/USD` spot (`$0.2000` in this worked example).
+- Chainlink reports: `HBAR/USD = $0.2004` (divergence vs. spot = **0.20%** — healthy, well below 5%).
+- SaucerSwap V3 Orderbook (`HBAR/USDC`) reports: Mid-price = `$0.2002`, tight spread (`0.15%`), bid depth is `2.3x` ask depth.
+- CoinDesk RSS wire reports: *"Enterprise payments pilot expands settlement volume on Hedera."*
 
 **Step 2 — Competing Strategists Submit Typed JSON Proposals (`t = 2s`):**
 - **Macro Strategist:** `LONG` — Probabilities `[0.78, 0.08, 0.14]`, Conviction `0.80`, Entry `$0.200`, Target `$0.224` (+12%), Stop `$0.190` (-5%) → R:R = `2.4:1`. All numbers tagged `[src:pyth:...]`.
@@ -174,11 +174,11 @@ To make sure you can walk anyone through Verdict Swarm effortlessly, here are th
 **Step 4 — Deterministic Math Hub (`t = 6s`):**
 - Weighted Conviction: $\sum w_i c_i = (0.38 \times 0.80) + (0.28 \times 0.72) + (0.34 \times 0.76) = 0.764$
 - Disagreement Penalty ($D_{\text{JS}}$): All 3 desks lean LONG → very low divergence, $D_{\text{JS}} = 0.008$ (with $\lambda = 0.6 \Rightarrow 0.005$ penalty).
-- Red-Team Penalty: $\gamma \cdot r_{\text{red}} = 0.8 \times 0.05 = 0.040$.
-- Net Edge Score: $0.764 - 0.005 - 0.040 = 0.719$.
-- Recomputed Realized Volatility ($\sigma_{\text{realized}}$): `0.042` (4.2%), scaled by risk unit factor → computed position size $S^* = \$171.20$.
-- Safety Floors Check: Oracle divergence `0.20% <= 5%` ✅ | R:R `2.2:1 >= 2.0:1` ✅ | $S^* = \$171.20 \le \$250$ Autonomy Cap ✅.
-- **Verdict:** **`APPROVE_AUTONOMOUS` for `$171.20` (856 HBAR equivalent on testnet)**.
+- Red-Team Penalty: $\gamma \cdot r_{\text{red}} = 0.85 \times 0.05 = 0.0425$.
+- Net Edge Score: $0.764 - 0.005 - 0.0425 = 0.7165$.
+- Recomputed Realized Volatility ($\sigma_{\text{realized}}$): `0.042` (4.2%), scaled by $k_{\text{vol}} = 100$ → computed position size $S^* = \$750 \times 0.7165 / 4.2 = \$127.95$ (and if volatility doubles to `8.4%`, $S^*$ cuts strictly in half to `$63.97`).
+- Safety Floors Check: Oracle divergence `0.20% <= 5%` ✅ | R:R `2.2:1 >= 2.0:1` ✅ | $S^* = \$127.95 \le \$250$ Autonomy Cap ✅.
+- **Verdict:** **`APPROVE_AUTONOMOUS` for `$127.95` (`1.28 HBAR` testnet demo settlement via SaucerSwap V2 `exactInputSingle`)**.
 
 **Step 5 — Live Execution & Cryptographic Proof (`t = 9s`):**
 - HAK v4 `AbstractPolicy` approves the tool call.
@@ -206,8 +206,8 @@ We inject a realistic two-pronged adversarial trap:
   - Macro Strategist sees SPY/Gold/BTC completely flat → proposes `HOLD` (`[0.15, 0.15, 0.70]`).
   - Orderbook Strategist sees zero matching bid depth on SaucerSwap V3 → proposes `HOLD/SHORT` (`[0.10, 0.35, 0.55]`).
 - **Step 2 (Red-Team Free Checks + EVOI Discipline):**
-  - **Scenario B1 (8% Oracle Spike):** Free cross-oracle check sees Pyth `$0.2160` vs. Chainlink `$0.2002` = **7.89% divergence (> 5% hard ceiling)**. Red-Team falsifies the proposal **at $0 cost**! Because free on-chain data already kills the trade, $p_{\text{flip}} = 0 \implies \text{EVOI} = \$0.00 \le \$0.05$. **No x402 fee is wasted!**
-  - **Scenario B2 (Pure Fake Headline without Oracle Spike):** Free oracle checks pass, but Macro & Orderbook disagree strongly ($D_{\text{JS}} = 0.41$ — massive disagreement) and Event's headline has zero secondary source. Red-Team computes high $p_{\text{flip}} = 0.65 \implies \text{EVOI} = \$6.50 > \$0.05$, pays `$0.05` via Blocky402 to query the corroboration endpoint, and gets back `corroborated: false, sourceReputation: "unverified_social_injection"` → Red-Team sets $r_{\text{red}} = 1.0$ (**FALSIFIED**).
+  - **Scenario B1 (`FAKE_HEADLINE` — Pure Fake Headline without Oracle Spike):** Free oracle checks pass, but Macro & Orderbook disagree strongly ($D_{\text{JS}}$ spikes) and Event's headline has zero secondary corroboration. Red-Team computes high EVOI $> \$0.05$, pays `0.25 HBAR` via Blocky402 to query `/api/x402/corroborate` (CoinTelegraph + Decrypt RSS wires), and gets back `corroborated: false` (`EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES` / `UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION`) → Red-Team sets $r_{\text{red}} = 1.0$ (**FALSIFIED**) and attributes fault fairly to `event` ONLY.
+  - **Scenario B2 (`ORACLE_SPIKE_8PCT` — 8% Spoofed Single-Oracle Spike):** Free cross-oracle check sees Pyth/Spot `$0.2160` vs. Chainlink `$0.2002` = **7.89% divergence (> 5% hard ceiling)**. Red-Team falsifies the proposal **at $0 cost**! Because free on-chain data already kills the trade, $p_{\text{flip}} = 0 \implies \text{EVOI} = \$0.00 \le \$0.05$. **No x402 fee is wasted!**
 - **Step 3 (Deterministic Hub & HAK v4 `AbstractPolicy` Block):**
   - Deterministic Hub emits hard **`DECLINE`**.
   - Even if an attacker or buggy prompt tried to force execution, **HAK v4 `AbstractPolicy.shouldBlockPreToolExecution()`** intercepts the transaction before signing and throws a deterministic `ORACLE_DIVERGENCE_BLOCK` / `REDTEAM_FALSIFIED_BLOCK`.
@@ -233,7 +233,7 @@ We inject a realistic two-pronged adversarial trap:
 - Question a judge might ask: *"What if a prompt-injected agent just edits its own ENS `risk.max_notional` record from `$250` to `$100,000`?"*
 - Answer demonstrated live on Ethereum Sepolia:
   - Under **ENSv2**, `verdictswarm.eth` is owned by the human Risk Admin key.
-  - Using **Enhanced Access Control (EAC)** on the `PermissionedResolver`, the agent's Sepolia key is granted narrow permission to update operational status text records (e.g., `agent.last_verdict`) — **NOT** the `risk.max_notional` policy role.
+  - Using **Enhanced Access Control (EAC)** on the `PermissionedResolver`, the agent's Sepolia key is granted narrow permission to update operational status text records (`agent.status`) — **NOT** the `risk.max_notional` policy role.
   - When we click **"Simulate Rogue Agent Cap Override"** in the UI, the agent key submits a real Sepolia transaction attempting to raise `risk.max_notional` from `250` to `50000`.
   - **The transaction reverts on-chain via ENSv2 EAC** — proving cryptographic, non-bypassable governance across chains!
 
@@ -282,12 +282,12 @@ $$S^* = \min\!\left(S_{\max},\; B_{\text{drawdown}} \cdot \frac{\max\left(0,\; \
 | **Hedera — Main DeFi Execution** | Top Track + Finalist | **CORE MVP** | Live **SaucerSwap V3 Orderbook REST API** depth/spread perception + guaranteed on-chain **SaucerSwap V2 AMM Swap (`0.0.1414040`)** producing a confirmed HashScan tx hash on every approved trade. |
 | **Hedera Extra Point 1: HAK v4 Policies & Hooks** | Bonus Criteria | **CORE MVP** | Custom `AbstractPolicy` guardrails + `BaseTool` wrappers enforcing hard blocks on spend caps, $>5\%$ oracle divergence, and Red-Team falsifications before signing. |
 | **Hedera Extra Point 2: Human-in-the-Loop (HITL)** | Bonus Criteria | **CORE MVP** | Trades $> \text{max\_notional}$ automatically create a **Native Hedera Scheduled Transaction** multisig (co-signed live in UI & visible on HashScan) + inspectable **HAK v4 `RETURN_BYTES`** payload. |
-| **Hedera Extra Point 3: Multi-Oracle Feeds** | Bonus Criteria | **CORE MVP** | `hak-pyth-plugin` (Hermes: SPY, Gold, EUR/USD, BTC, HBAR) + `chainlink-pricefeed-plugin` dual-oracle cross-check blocking $>5\%$ anomalies. |
-| **Hedera Extra Point 4: x402 Paid Data (Blocky402)** | Bonus Criteria | **CORE MVP** | EVOI-gated `@x402/fetch` + `@x402/hedera` (`ExactHederaScheme`) settling real HBAR micropayments via `https://api.testnet.blocky402.com` to fetch corroborating intelligence. |
+| **Hedera Extra Point 3: Multi-Oracle Feeds** | Bonus Criteria | **CORE MVP** | Direct **Pyth Pro (Lazer)** cross-asset feeds (`VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`) + independent live HBAR spot (`CoinGecko` → `Binance` → `Kraken`) + direct **Chainlink Hedera Testnet EVM** (`AggregatorV3Interface`) dual-oracle cross-check blocking $>5\%$ anomalies. |
+| **Hedera Extra Point 4: x402 Paid Data (Blocky402)** | Bonus Criteria | **CORE MVP** | EVOI-gated `@x402/fetch` + `@x402/hedera` (`ExactHederaScheme`) settling real `0.25 HBAR` micropayments via `https://api.testnet.blocky402.com` for both internal Red-Team corroboration (`/api/x402/corroborate`) AND **Public Risk Underwriting-as-a-Service (`/api/x402/underwrite`)** for external AI agents. |
 | **Hedera Extra Point 5: HCS Immutable Audit Trail** | Bonus Criteria | **CORE MVP** | `HcsAuditTrailHook` + structured JSON decision ledger written to an HCS Topic for every `APPROVE`, `ESCALATE`, and `BLOCK` verdict (HashScan links). |
 | **Hedera Extra Point 6: ERC-8004 + HCS-14 Identity** | Bonus Criteria | **CORE MVP** | Pre-deployed Hedera Testnet ERC-8004 Identity & Reputation Registries + HCS-14 `uaid:aid:...` identifiers dynamically adjusting strategist voting weights. |
 | **ENS — Best Integration of AI Agents with ENSv2** | **$5,000** | **CORE MVP** | `verdictswarm.eth` + 4 agent subnames on **Ethereum Sepolia ENSv2**, ENSIP-25 (`agent-registration`) cross-chain binding to Hedera ERC-8004, ENSIP-26 (`agent-context`, `agent-endpoint`), dynamic policy records (`risk.max_notional`, `risk.min_rr`, `hedera.hcs_topic`) with **zero hardcoded values**, plus live **Enhanced Access Control (EAC)** revert proof + deployed live demo URL. |
-| **SaucerSwap V3 Limit Orders / Predera / Public x402 API** | — | **Post-Hackathon Roadmap** | Explicitly deferred to keep our 51-hour solo sprint razor-sharp and bug-free (zero risk of unfilled off-chain limit orders or extra contract deployments). |
+| **SaucerSwap V3 Authenticated Limit Orders / Predera** | — | **Post-Hackathon Roadmap** | Explicitly deferred to keep our 51-hour solo sprint razor-sharp and bug-free (zero risk of unfilled off-chain limit orders or extra contract deployments). *(Public x402 Underwriting API `/api/x402/underwrite` was shipped live in Block 6!)* |
 | **ParticleCS Bloxchain / Uniswap / Tachi** | — | **Explicitly Skipped** | Incompatible chain focus (non-Hedera / Bitcoin Signet) that would dilute our crisp Hedera + ENSv2 story. |
 
 ### Honest Transparency Boundary (Live On-Chain vs. Chaos Simulation)
@@ -299,7 +299,7 @@ Judges immediately reward engineering honesty:
   - Hedera Testnet HCS audit topic messages (verified via Mirror Node & HashScan)
   - Hedera Testnet ERC-8004 NFT mints & Reputation Registry writes
   - Ethereum Sepolia ENSv2 subnames, ENSIP-25/26 records, dynamic policy reads, and live EAC unauthorized-write revert
-  - Live Pyth Hermes & Chainlink price feeds
+  - Live Pyth Pro (Lazer) & Chainlink Hedera Testnet price feeds + live CoinDesk/CoinTelegraph/Decrypt RSS wires
 - **Explicitly Labeled Simulation Harness (UI Chaos Panel):**
   - *"Inject Fake Breaking Headline"* and *"Simulate 8% Single-Oracle Spike"* buttons are clearly badged as **`[ADVERSARIAL CHAOS TEST HARNESS]`**—used purely to prove how Verdict Swarm intercepts attacks on demand during a 5-minute demo without waiting for a real market exploit.
 
@@ -338,7 +338,7 @@ Judges immediately reward engineering honesty:
 | Time | Segment | What's on Screen | Key Proof Shown |
 | :--- | :--- | :--- | :--- |
 | **0:00 – 0:45** | **Problem & Thesis** | Split intro graphic citing $9.05M Bonzo exploit & Oct 2026 Information Injection finding. | One-sentence hook: *"Proving when NOT to trade."* |
-| **0:45 – 2:05** | **Scenario A: Live Approved Trade** | Live Pyth (SPY, Gold, HBAR) + Chainlink + SaucerSwap V3 depth → 3 ENSv2-named strategists → Red-Team EVOI > fee → live Blocky402 HBAR payment → Deterministic Math sizing → live SaucerSwap execution. | Clickable HashScan links for **Blocky402 x402 tx**, **SaucerSwap execution tx**, and **HCS JSON decision trace**. |
+| **0:45 – 2:05** | **Scenario A: Live Approved Trade** | Live Pyth Pro Lazer (`VOO/USD`, `QQQ/USD`, `XAU/USD`, `EUR/USD`, `BTC/USD`, `ETH/USD`) + independent HBAR spot + Chainlink + SaucerSwap V3 depth → 3 ENSv2-named strategists → deterministic Red-Team EVOI > fee → live Blocky402 HBAR payment → Deterministic Math sizing → live SaucerSwap V2 `exactInputSingle` execution. | Clickable HashScan links for **Blocky402 x402 tx**, **SaucerSwap V2 execution tx**, and **HCS JSON decision trace**. |
 | **2:05 – 3:30** | **Scenario B: Adversarial Trap Intercepted** | Trigger labeled **Chaos Injector** (Fake Headline + 8% Spoofed Oracle Spike). Split screen: Naive Single-Agent fires a losing buy; Verdict Swarm Red-Team blocks at `$0` x402 waste (or corroborates fake), `AbstractPolicy` halts execution. | HashScan **HCS falsification proof** + live **ERC-8004 Reputation Registry** downgrade shrinking Event Strategist's weight. |
 | **3:30 – 4:30** | **Scenario C: HITL Escalation & ENSv2 Policy Lock** | High-conviction signal exceeding `$250` cap → exits `AUTONOMOUS` mode → creates **Native Hedera Scheduled Transaction** (co-signed live in UI) + live **Sepolia ENSv2 EAC** test showing rogue agent cap-increase reverting on-chain. | HashScan **ScheduleId** (`0.0.xxxx`) + Sepolia Etherscan **reverted EAC tx** + live ENSv2 explorer subnames. |
 | **4:30 – 5:00** | **Architecture & Why Only Hedera** | 4-layer architecture overview + live HashScan & Sepolia link summary. | Ties continuous adversarial auditing directly to Hedera's `$0.0001` HCS fees, 3s finality, fair ordering, and native Scheduled Transactions. |
