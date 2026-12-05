@@ -27,19 +27,19 @@ export function ProofTelemetryChart({
   const weightData = reputation
     ? [
         {
-          desk: 'macro #323',
+          desk: `macro #${reputation.agentIds.macro ?? '—'}`,
           weightPct: Number((reputation.weights.macro * 100).toFixed(1)),
           score: reputation.scores.macro,
           fill: '#3fb27f',
         },
         {
-          desk: 'event #324',
+          desk: `event #${reputation.agentIds.event ?? '—'}`,
           weightPct: Number((reputation.weights.event * 100).toFixed(1)),
           score: reputation.scores.event,
           fill: reputation.scores.event < 90 ? '#ee5228' : '#d4a24c',
         },
         {
-          desk: 'orderbook #325',
+          desk: `orderbook #${reputation.agentIds.orderbook ?? '—'}`,
           weightPct: Number((reputation.weights.orderbook * 100).toFixed(1)),
           score: reputation.scores.orderbook,
           fill: '#eeece4',

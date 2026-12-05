@@ -362,21 +362,19 @@ export function CommandCenterClient() {
   );
 
   const handleToggleAutoRun = useCallback(() => {
-    setAutoRunEnabled((prev) => {
-      const next = !prev;
-      if (next) {
-        setAutoRunCountdownSec(AUTO_RUN_INTERVAL_SEC);
-        showToast(
-          'Auto-Run 60s armed — live Scenario A will execute every 60s via DeterministicHub + HAK v4 AbstractPolicy'
-        );
-      } else {
-        showToast('Auto-Run 60s paused');
-      }
-      return next;
-    });
-  }, [showToast]);
+    const next = !autoRunEnabled;
+    setAutoRunEnabled(next);
+    if (next) {
+      setAutoRunCountdownSec(AUTO_RUN_INTERVAL_SEC);
+      showToast(
+        'Auto-Run 60s armed — live Scenario A will execute every 60s via DeterministicHub + HAK v4 AbstractPolicy'
+      );
+    } else {
+      showToast('Auto-Run 60s paused');
+    }
+  }, [autoRunEnabled, showToast]);
 
-  // Non-overlapping 60s autonomous loop countdown (StrictMode-safe: zero side effects inside state updater)
+  // Non-overlapping 60s autonomous loop countdown (StrictMode-safe: single-shot setTimeout per tick)
   useEffect(() => {
     if (!autoRunEnabled || isRunningCycle || isRunningEac) {
       return;
@@ -388,11 +386,11 @@ export function CommandCenterClient() {
       return;
     }
 
-    const timer = setInterval(() => {
+    const timer = setTimeout(() => {
       setAutoRunCountdownSec((prev) => Math.max(0, prev - 1));
     }, 1000);
 
-    return () => clearInterval(timer);
+    return () => clearTimeout(timer);
   }, [autoRunEnabled, autoRunCountdownSec, isRunningCycle, isRunningEac, handleRunScenario]);
 
   const handleRunEacRevert = useCallback(async () => {

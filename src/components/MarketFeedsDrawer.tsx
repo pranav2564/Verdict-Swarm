@@ -24,8 +24,9 @@ interface MarketFeedsDrawerProps {
 const ORDERED_PYTH_SYMBOLS = [
   'HBAR/USD',
   'BTC/USD',
-  'VOO',
-  'QQQ',
+  'ETH/USD',
+  'VOO/USD',
+  'QQQ/USD',
   'XAU/USD',
   'EUR/USD',
 ];

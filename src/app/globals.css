@@ -903,6 +903,8 @@
   border-radius: 2px;
   border: 1px solid var(--rule);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .desk-dir.long { color: var(--jade); border-color: rgba(63, 178, 127, 0.35); }
