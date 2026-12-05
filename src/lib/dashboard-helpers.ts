@@ -1,5 +1,6 @@
 import { RISK_DEFAULTS } from '@/core/constants';
 import type {
+  ChaosMode,
   CycleExecutionResultView,
   DecodedReturnBytesSummary,
   HitlReturnBytesPayloadView,
@@ -438,5 +439,70 @@ export function decodeReturnBytesSummary(
     type: payload.type,
     expiresAt: payload.expiresAt,
     memo: payload.memo,
+  };
+}
+
+export type CustomChaosValidationResult =
+  | {
+      ok: true;
+      payload: {
+        chaosMode: ChaosMode;
+        injectedHeadline?: string;
+        oracleSpikePercent?: number;
+      };
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+/**
+ * Validates and normalizes Custom Chaos UI inputs before submitting to
+ * `/api/cycle/stream`, preventing accidental empty runs or out-of-range spikes.
+ */
+export function parseCustomChaosInput(
+  headlineInput: string,
+  spikeInput: string
+): CustomChaosValidationResult {
+  const headline = headlineInput.trim();
+  const rawSpike = spikeInput.trim();
+
+  if (headline.length > 300) {
+    return { ok: false, error: 'Custom headline must be 300 characters or fewer.' };
+  }
+
+  let parsedSpike: number | undefined;
+  if (rawSpike.length > 0) {
+    const n = Number(rawSpike);
+    if (!Number.isFinite(n) || n <= 0 || n > 100) {
+      return {
+        ok: false,
+        error: 'Oracle spike % must be a number greater than 0 and at most 100.',
+      };
+    }
+    parsedSpike = Number(n.toFixed(2));
+  }
+
+  if (!headline && parsedSpike === undefined) {
+    return {
+      ok: false,
+      error: 'Enter a custom fake headline, an oracle spike %, or both.',
+    };
+  }
+
+  const chaosMode: ChaosMode =
+    headline && parsedSpike !== undefined
+      ? 'COMBINED_ATTACK'
+      : parsedSpike !== undefined
+        ? 'ORACLE_SPIKE_8PCT'
+        : 'FAKE_HEADLINE';
+
+  return {
+    ok: true,
+    payload: {
+      chaosMode,
+      ...(headline ? { injectedHeadline: headline } : {}),
+      ...(parsedSpike !== undefined ? { oracleSpikePercent: parsedSpike } : {}),
+    },
   };
 }

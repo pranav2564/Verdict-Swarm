@@ -13,6 +13,7 @@ import {
   formatUsd,
   formatUtcTimestamp,
   inspectClaimProvenance,
+  parseCustomChaosInput,
   truncateHash,
 } from '@/lib/dashboard-helpers';
 import type {
@@ -370,5 +371,47 @@ describe('dashboard-helpers: decodeReturnBytesSummary & formatters', () => {
     expect(buildSepoliaTxUrl('0xabc123')).toBe(
       'https://sepolia.etherscan.io/tx/0xabc123'
     );
+  });
+});
+
+describe('dashboard-helpers: parseCustomChaosInput', () => {
+  it('routes headline-only, spike-only, and combined inputs to the exact ChaosMode', () => {
+    const headlineOnly = parseCustomChaosInput('BREAKING: Fake whale buy', '');
+    expect(headlineOnly).toEqual({
+      ok: true,
+      payload: {
+        chaosMode: 'FAKE_HEADLINE',
+        injectedHeadline: 'BREAKING: Fake whale buy',
+      },
+    });
+
+    const spikeOnly = parseCustomChaosInput('   ', '9.5');
+    expect(spikeOnly).toEqual({
+      ok: true,
+      payload: {
+        chaosMode: 'ORACLE_SPIKE_8PCT',
+        oracleSpikePercent: 9.5,
+      },
+    });
+
+    const combined = parseCustomChaosInput('Fake ETF rumor', '5.1');
+    expect(combined).toEqual({
+      ok: true,
+      payload: {
+        chaosMode: 'COMBINED_ATTACK',
+        injectedHeadline: 'Fake ETF rumor',
+        oracleSpikePercent: 5.1,
+      },
+    });
+  });
+
+  it('rejects empty submissions, out-of-range spikes, and oversized headlines cleanly', () => {
+    expect(parseCustomChaosInput('', '').ok).toBe(false);
+    expect(parseCustomChaosInput('   ', '   ').ok).toBe(false);
+    expect(parseCustomChaosInput('', '0').ok).toBe(false);
+    expect(parseCustomChaosInput('', '-5').ok).toBe(false);
+    expect(parseCustomChaosInput('', '100.1').ok).toBe(false);
+    expect(parseCustomChaosInput('', 'not-a-number').ok).toBe(false);
+    expect(parseCustomChaosInput('a'.repeat(301), '').ok).toBe(false);
   });
 });

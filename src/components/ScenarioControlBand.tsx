@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { parseCustomChaosInput } from '@/lib/dashboard-helpers';
 import type {
   ChaosMode,
   PipelineStageState,
@@ -11,6 +12,7 @@ interface ScenarioControlBandProps {
   activeScenario: ScenarioKey | null;
   isRunningCycle: boolean;
   isRunningEac: boolean;
+  isBusyHitl: boolean;
   stageStates: [
     PipelineStageState,
     PipelineStageState,
@@ -103,6 +105,7 @@ export function ScenarioControlBand({
   activeScenario,
   isRunningCycle,
   isRunningEac,
+  isBusyHitl,
   stageStates,
   elapsedSec,
   stageDetail,
@@ -115,26 +118,18 @@ export function ScenarioControlBand({
   const [customOpen, setCustomOpen] = useState(false);
   const [customHeadline, setCustomHeadline] = useState('');
   const [customSpikePct, setCustomSpikePct] = useState('');
+  const [customError, setCustomError] = useState<string | null>(null);
 
-  const busy = isRunningCycle || isRunningEac;
+  const busy = isRunningCycle || isRunningEac || isBusyHitl;
 
   const handleRunCustom = () => {
-    const headline = customHeadline.trim() || undefined;
-    const spikeNum = customSpikePct.trim() ? Number(customSpikePct.trim()) : undefined;
-    const validSpike = spikeNum !== undefined && Number.isFinite(spikeNum) && spikeNum > 0 ? spikeNum : undefined;
-
-    let chaosMode: ChaosMode = 'FAKE_HEADLINE';
-    if (headline && validSpike) {
-      chaosMode = 'COMBINED_ATTACK';
-    } else if (validSpike) {
-      chaosMode = 'ORACLE_SPIKE_8PCT';
+    const parsed = parseCustomChaosInput(customHeadline, customSpikePct);
+    if (!parsed.ok) {
+      setCustomError(parsed.error);
+      return;
     }
-
-    onRunScenario('CUSTOM', {
-      chaosMode,
-      injectedHeadline: headline,
-      oracleSpikePercent: validSpike,
-    });
+    setCustomError(null);
+    onRunScenario('CUSTOM', parsed.payload);
   };
 
   return (
@@ -240,7 +235,10 @@ export function ScenarioControlBand({
             placeholder="Custom fake breaking headline (optional, max 300 chars)…"
             maxLength={300}
             value={customHeadline}
-            onChange={(e) => setCustomHeadline(e.target.value)}
+            onChange={(e) => {
+              setCustomHeadline(e.target.value);
+              if (customError) setCustomError(null);
+            }}
             aria-label="Custom fake breaking headline"
           />
           <input
@@ -248,11 +246,14 @@ export function ScenarioControlBand({
             className="custom-input"
             style={{ width: '132px' }}
             placeholder="Spike % (e.g. 9.5)"
-            min={0}
+            min={0.1}
             max={100}
             step={0.5}
             value={customSpikePct}
-            onChange={(e) => setCustomSpikePct(e.target.value)}
+            onChange={(e) => {
+              setCustomSpikePct(e.target.value);
+              if (customError) setCustomError(null);
+            }}
             aria-label="Custom oracle spike percentage"
           />
           <button
@@ -263,6 +264,19 @@ export function ScenarioControlBand({
           >
             <span>Execute Custom Chaos</span>
           </button>
+          {customError ? (
+            <span
+              role="alert"
+              style={{
+                flexBasis: '100%',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '9.5px',
+                color: 'var(--vermilion)',
+              }}
+            >
+              {customError}
+            </span>
+          ) : null}
         </div>
       ) : null}
 

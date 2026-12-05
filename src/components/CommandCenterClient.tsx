@@ -99,6 +99,9 @@ export function CommandCenterClient() {
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Synchronous re-entrancy lock so rapid double-clicks or cross-button clicks
+  // within the same React commit frame can never launch concurrent on-chain writes.
+  const actionInFlightRef = useRef(false);
 
   const showToast = useCallback((message: string) => {
     setToastMsg(message);
@@ -213,8 +216,18 @@ export function CommandCenterClient() {
       },
       options?: { fromAutoRun?: boolean }
     ) => {
-      if (!options?.fromAutoRun && scenario !== 'A') {
-        setAutoRunEnabled(false);
+      if (actionInFlightRef.current) {
+        return;
+      }
+      actionInFlightRef.current = true;
+
+      if (!options?.fromAutoRun) {
+        if (scenario !== 'A') {
+          setAutoRunEnabled(false);
+        } else {
+          // Give armed Auto-Run a fresh 60s window after a manual Scenario A run
+          setAutoRunCountdownSec(AUTO_RUN_INTERVAL_SEC);
+        }
       }
 
       setActiveScenario(scenario);
@@ -229,6 +242,9 @@ export function CommandCenterClient() {
         setElapsedSec((Date.now() - startedAtMs) / 1000);
       }, 150);
 
+      let lastStageIndexSeen = -1;
+      let sseStreamStarted = false;
+
       try {
         let result: CycleExecutionResultView | null = null;
 
@@ -240,54 +256,78 @@ export function CommandCenterClient() {
 
         const contentType = streamRes.headers.get('content-type') ?? '';
         if (streamRes.ok && streamRes.body && contentType.includes('text/event-stream')) {
+          sseStreamStarted = true;
           const reader = streamRes.body.getReader();
           const decoder = new TextDecoder('utf-8');
           let buffer = '';
 
+          const processSseFrame = (rawFrame: string) => {
+            if (!rawFrame.trim()) return;
+            let eventName = 'message';
+            const dataLines: string[] = [];
+            for (const line of rawFrame.split('\n')) {
+              if (line.startsWith('event:')) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith('data:')) {
+                dataLines.push(line.slice(5).trim());
+              }
+            }
+
+            const dataStr = dataLines.join('\n');
+            if (!dataStr) return;
+
+            if (eventName === 'stage') {
+              try {
+                const ev = JSON.parse(dataStr) as CycleProgressEventView;
+                if (typeof ev.stageIndex === 'number') {
+                  lastStageIndexSeen = Math.max(lastStageIndexSeen, ev.stageIndex);
+                  setStageStates(buildProgressStages(ev.stageIndex, ev.status === 'completed'));
+                }
+                if (ev.detail) setStageDetail(ev.detail);
+              } catch {
+                // Ignore malformed intermediate stage frame
+              }
+            } else if (eventName === 'complete') {
+              const donePayload = JSON.parse(dataStr) as CycleRunApiResponse;
+              if (donePayload.ok && donePayload.result) {
+                result = donePayload.result;
+              } else {
+                throw new Error(donePayload.error || 'Cycle stream completed without result');
+              }
+            } else if (eventName === 'error') {
+              let errMessage = 'SSE cycle stream failed';
+              try {
+                const errPayload = JSON.parse(dataStr) as { error?: string };
+                if (errPayload.error) errMessage = errPayload.error;
+              } catch {
+                // Use default error message
+              }
+              throw new Error(errMessage);
+            }
+          };
+
           while (true) {
             const { value, done } = await reader.read();
-            if (done) break;
+            if (done) {
+              buffer += decoder.decode();
+              if (buffer.trim()) {
+                processSseFrame(buffer.replace(/\r\n/g, '\n'));
+              }
+              break;
+            }
             buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
 
             let boundaryIdx = buffer.indexOf('\n\n');
             while (boundaryIdx !== -1) {
               const rawFrame = buffer.slice(0, boundaryIdx);
               buffer = buffer.slice(boundaryIdx + 2);
-
-              let eventName = 'message';
-              const dataLines: string[] = [];
-              for (const line of rawFrame.split('\n')) {
-                if (line.startsWith('event:')) {
-                  eventName = line.slice(6).trim();
-                } else if (line.startsWith('data:')) {
-                  dataLines.push(line.slice(5).trim());
-                }
-              }
-
-              const dataStr = dataLines.join('\n');
-              if (dataStr) {
-                if (eventName === 'stage') {
-                  const ev = JSON.parse(dataStr) as CycleProgressEventView;
-                  setStageStates(buildProgressStages(ev.stageIndex, ev.status === 'completed'));
-                  if (ev.detail) setStageDetail(ev.detail);
-                } else if (eventName === 'complete') {
-                  const donePayload = JSON.parse(dataStr) as CycleRunApiResponse;
-                  if (donePayload.ok && donePayload.result) {
-                    result = donePayload.result;
-                  } else {
-                    throw new Error(donePayload.error || 'Cycle stream completed without result');
-                  }
-                } else if (eventName === 'error') {
-                  const errPayload = JSON.parse(dataStr) as { error?: string };
-                  throw new Error(errPayload.error || 'SSE cycle stream failed');
-                }
-              }
-
+              processSseFrame(rawFrame);
               boundaryIdx = buffer.indexOf('\n\n');
             }
           }
         } else {
           // Graceful fallback to non-streaming POST /api/cycle/run
+          setStageDetail('SSE unavailable — falling back to POST /api/cycle/run…');
           const fallbackRes = await fetch('/api/cycle/run', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -301,36 +341,46 @@ export function CommandCenterClient() {
         }
 
         if (!result) {
+          if (sseStreamStarted && lastStageIndexSeen >= 0) {
+            // Do not blindly re-submit after stages started (avoids duplicate on-chain swaps);
+            // refresh Mirror Node audit stream so any settled HCS/HITL proof surfaces immediately.
+            void fetchAudit();
+            throw new Error(
+              `SSE stream ended early after stage ${lastStageIndexSeen + 1}/6 — refreshed Mirror Node ledger to verify settlement`
+            );
+          }
           throw new Error('Cycle completed without returning a verdict payload');
         }
 
-        setLatestCycle(result);
-        setCycleHistory((prev) => [result, ...prev]);
-        setSnapshot(result.snapshot);
+        const finalResult: CycleExecutionResultView = result;
+
+        setLatestCycle(finalResult);
+        setCycleHistory((prev) => [finalResult, ...prev]);
+        setSnapshot(finalResult.snapshot);
         setTelemetry({
-          oracleDivergencePct: result.verdict.oracleDivergencePct,
-          oracleCheckPassed: result.redTeam.oracleCheckPassed,
+          oracleDivergencePct: finalResult.verdict.oracleDivergencePct,
+          oracleCheckPassed: finalResult.redTeam.oracleCheckPassed,
           comparedPrices: {
-            pyth: result.snapshot.pyth['HBAR/USD']?.price,
-            chainlink: result.snapshot.chainlink['HBAR/USD']?.price,
-            saucerswapV3: result.snapshot.saucerswapV3.midPrice,
+            pyth: finalResult.snapshot.pyth['HBAR/USD']?.price,
+            chainlink: finalResult.snapshot.chainlink['HBAR/USD']?.price,
+            saucerswapV3: finalResult.snapshot.saucerswapV3.midPrice,
           },
-          realizedVolatility: result.verdict.realizedVolatility,
+          realizedVolatility: finalResult.verdict.realizedVolatility,
         });
 
         const finalStage: 'active' | 'alert' | 'escalate' =
-          result.verdict.verdict === 'APPROVE_AUTONOMOUS'
+          finalResult.verdict.verdict === 'APPROVE_AUTONOMOUS'
             ? 'active'
-            : result.verdict.verdict === 'ESCALATE_HITL'
+            : finalResult.verdict.verdict === 'ESCALATE_HITL'
               ? 'escalate'
               : 'alert';
         setStageStates(buildFinalStages(finalStage));
         setStageDetail(
-          `Completed ${result.cycleId} · ${result.verdict.verdict} (${result.llmTelemetry.liveGeminiCount}/4 live Gemini)`
+          `Completed ${finalResult.cycleId} · ${finalResult.verdict.verdict} (${finalResult.llmTelemetry.liveGeminiCount}/4 live Gemini)`
         );
 
-        if (result.hitlEscalation?.record) {
-          const newRec = result.hitlEscalation.record;
+        if (finalResult.hitlEscalation?.record) {
+          const newRec = finalResult.hitlEscalation.record;
           setHitlQueue((prev) => [
             newRec,
             ...prev.filter((r) => r.scheduleId !== newRec.scheduleId),
@@ -339,7 +389,7 @@ export function CommandCenterClient() {
         }
 
         showToast(
-          `Cycle ${result.cycleId}: ${result.verdict.verdict} (${result.llmTelemetry.liveGeminiCount}/4 live Gemini)`
+          `Cycle ${finalResult.cycleId}: ${finalResult.verdict.verdict} (${finalResult.llmTelemetry.liveGeminiCount}/4 live Gemini)`
         );
 
         // Refresh Mirror Node HCS stream & ERC-8004 reputation after live write
@@ -351,11 +401,15 @@ export function CommandCenterClient() {
         if (options?.fromAutoRun) {
           setAutoRunEnabled(false);
         }
+        if (sseStreamStarted && lastStageIndexSeen >= 0) {
+          void fetchAudit();
+        }
         showToast(`Cycle error: ${msg}`);
       } finally {
         clearInterval(clockTimer);
         setElapsedSec((Date.now() - startedAtMs) / 1000);
         setIsRunningCycle(false);
+        actionInFlightRef.current = false;
       }
     },
     [fetchAudit, showToast]
@@ -376,7 +430,7 @@ export function CommandCenterClient() {
 
   // Non-overlapping 60s autonomous loop countdown (StrictMode-safe: single-shot setTimeout per tick)
   useEffect(() => {
-    if (!autoRunEnabled || isRunningCycle || isRunningEac) {
+    if (!autoRunEnabled || isRunningCycle || isRunningEac || hitlBusyScheduleId !== null) {
       return;
     }
 
@@ -391,9 +445,20 @@ export function CommandCenterClient() {
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [autoRunEnabled, autoRunCountdownSec, isRunningCycle, isRunningEac, handleRunScenario]);
+  }, [
+    autoRunEnabled,
+    autoRunCountdownSec,
+    isRunningCycle,
+    isRunningEac,
+    hitlBusyScheduleId,
+    handleRunScenario,
+  ]);
 
   const handleRunEacRevert = useCallback(async () => {
+    if (actionInFlightRef.current) {
+      return;
+    }
+    actionInFlightRef.current = true;
     setAutoRunEnabled(false);
     setActiveScenario('EAC');
     setIsRunningEac(true);
@@ -421,23 +486,31 @@ export function CommandCenterClient() {
       setShowingEacHighlight(true);
       setActiveTab('security');
       setStageStates(['alert', 'idle', 'idle', 'idle', 'idle', 'idle']);
+      setStageDetail(
+        `Sepolia EAC Revert confirmed: ${data.proof.decodedErrorName} — Cap unchanged ($${data.proof.currentMaxNotionalAfter})`
+      );
       showToast(
         `Sepolia EAC Revert confirmed: ${data.proof.decodedErrorName} — Cap unchanged ($${data.proof.currentMaxNotionalAfter})`
       );
       void fetchEns(true);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
       setStageStates(['alert', 'idle', 'idle', 'idle', 'idle', 'idle']);
-      showToast(
-        `EAC revert test failed: ${err instanceof Error ? err.message : 'Unknown error'}`
-      );
+      setStageDetail(`Sepolia EAC error: ${msg}`);
+      showToast(`EAC revert test failed: ${msg}`);
     } finally {
       clearInterval(timer);
       setIsRunningEac(false);
+      actionInFlightRef.current = false;
     }
   }, [fetchEns, showToast]);
 
   const handleApproveHitl = useCallback(
     async (scheduleId: string) => {
+      if (actionInFlightRef.current) {
+        return;
+      }
+      actionInFlightRef.current = true;
       setHitlBusyScheduleId(scheduleId);
       try {
         const res = await fetch('/api/hitl/approve', {
@@ -472,6 +545,7 @@ export function CommandCenterClient() {
         );
       } finally {
         setHitlBusyScheduleId(null);
+        actionInFlightRef.current = false;
       }
     },
     [fetchAudit, showToast]
@@ -479,6 +553,10 @@ export function CommandCenterClient() {
 
   const handleRejectHitl = useCallback(
     async (scheduleId: string) => {
+      if (actionInFlightRef.current) {
+        return;
+      }
+      actionInFlightRef.current = true;
       setHitlBusyScheduleId(scheduleId);
       try {
         const res = await fetch('/api/hitl/reject', {
@@ -510,6 +588,7 @@ export function CommandCenterClient() {
         );
       } finally {
         setHitlBusyScheduleId(null);
+        actionInFlightRef.current = false;
       }
     },
     [fetchAudit, showToast]
@@ -548,6 +627,7 @@ export function CommandCenterClient() {
           activeScenario={activeScenario}
           isRunningCycle={isRunningCycle}
           isRunningEac={isRunningEac}
+          isBusyHitl={hitlBusyScheduleId !== null}
           stageStates={stageStates}
           elapsedSec={elapsedSec}
           stageDetail={stageDetail}
@@ -585,6 +665,7 @@ export function CommandCenterClient() {
           onSelectTab={setActiveTab}
           hitlQueue={hitlQueue}
           hitlBusyScheduleId={hitlBusyScheduleId}
+          globalActionBusy={isRunningCycle || isRunningEac || hitlBusyScheduleId !== null}
           onApproveHitl={handleApproveHitl}
           onRejectHitl={handleRejectHitl}
           auditData={auditData}

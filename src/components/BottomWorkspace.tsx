@@ -46,6 +46,7 @@ interface BottomWorkspaceProps {
   onSelectTab: (tab: WorkspaceTab) => void;
   hitlQueue: PendingHitlRecordView[];
   hitlBusyScheduleId: string | null;
+  globalActionBusy: boolean;
   onApproveHitl: (scheduleId: string) => void;
   onRejectHitl: (scheduleId: string) => void;
   auditData: AuditApiResponse | null;
@@ -64,6 +65,7 @@ export function BottomWorkspace({
   onSelectTab,
   hitlQueue,
   hitlBusyScheduleId,
+  globalActionBusy,
   onApproveHitl,
   onRejectHitl,
   auditData,
@@ -234,7 +236,8 @@ export function BottomWorkspace({
               {pendingHitl.map((record) => {
                 const isExpanded = Boolean(expandedScheduleIds[record.scheduleId]);
                 const decoded = decodeReturnBytesSummary(record.returnBytes);
-                const busy = hitlBusyScheduleId === record.scheduleId;
+                const isThisScheduleBusy = hitlBusyScheduleId === record.scheduleId;
+                const actionDisabled = globalActionBusy || isThisScheduleBusy;
 
                 return (
                   <div key={record.scheduleId} className="hitl-banner">
@@ -292,18 +295,18 @@ export function BottomWorkspace({
                         <button
                           type="button"
                           className="btn-cosign"
-                          disabled={busy}
+                          disabled={actionDisabled}
                           onClick={() => onApproveHitl(record.scheduleId)}
                         >
-                          {busy ? 'Signing On-Chain…' : 'Human Co-Sign & Execute'}
+                          {isThisScheduleBusy ? 'Signing On-Chain…' : 'Human Co-Sign & Execute'}
                         </button>
                         <button
                           type="button"
                           className="btn-reject"
-                          disabled={busy}
+                          disabled={actionDisabled}
                           onClick={() => onRejectHitl(record.scheduleId)}
                         >
-                          {busy ? 'Submitting…' : 'Reject Schedule'}
+                          {isThisScheduleBusy ? 'Submitting…' : 'Reject Schedule'}
                         </button>
                       </div>
 
@@ -736,7 +739,7 @@ export function BottomWorkspace({
                 <button
                   type="button"
                   className="scenario-chip eac-btn"
-                  disabled={isRunningEac}
+                  disabled={globalActionBusy || isRunningEac}
                   onClick={onRunEacRevert}
                 >
                   <span>{isRunningEac ? 'Submitting Revert Tx…' : 'Test Rogue Cap Override'}</span>
