@@ -1,4 +1,3 @@
-import { RISK_DEFAULTS } from './constants';
 import {
   EnsPolicySnapshotSchema,
   type ChaosMode,
@@ -137,35 +136,27 @@ export function parseEnsGovernanceRecords(
 
 export interface DynamicBudgetInput {
   maxNotionalUsd: number;
-  realizedVolatility: number;
   chaosMode: ChaosMode;
 }
 
 /**
- * Dynamically tunes the institutional ticket drawdown budget against live realized
- * volatility (`sigma_realized`) and the dynamically resolved Sepolia ENSv2 autonomy cap
- * (`risk.max_notional`):
- * - Standard cycles target ~68% of `maxNotionalUsd` under nominal clean netEdge (~0.65),
- *   so clean consensus lands safely in `APPROVE_AUTONOMOUS` without shrinking to dust.
- * - `HIGH_VALUE_ESCALATION` targets ~185% of `maxNotionalUsd` (capped safely under S_max),
- *   ensuring Scenario C reliably crosses the live ENSv2 cap into `ESCALATE_HITL` even at ~10% vol.
+ * Computes the volatility-independent treasury drawdown budget (`B_drawdown`) scaled
+ * strictly from the live Sepolia ENSv2 autonomy cap (`risk.max_notional`) and scenario mode:
+ * - Standard cycles allocate `3 × risk.max_notional` (e.g., `$750` for a `$250` cap).
+ * - `HIGH_VALUE_ESCALATION` allocates `40 × risk.max_notional` (e.g., `$10,000` for a `$250`
+ *   cap, capped at `$30,000`), so directional proposals reliably cross the live ENSv2 cap into
+ *   `ESCALATE_HITL` even at ~12% volatility and moderate cross-desk JSD, while honoring `S_max = $1,000`.
+ *
+ * CRITICAL: `B_drawdown` NEVER multiplies by live `sigma_realized`, preserving genuine
+ * inverse-volatility sizing in `evaluateDeterministicVerdict()` (when volatility doubles,
+ * `S*` strictly cuts in half) and avoiding low-cap false escalations.
  */
 export function computeDynamicDrawdownBudgetUsd(input: DynamicBudgetInput): number {
   const safeCap = Math.max(25, input.maxNotionalUsd);
-  const safeVol = Math.max(RISK_DEFAULTS.MIN_VOLATILITY_FLOOR, input.realizedVolatility);
-  const volDenominator = safeVol * RISK_DEFAULTS.VOLATILITY_SCALE_K;
-  const referenceCleanNetEdge = 0.65;
 
   if (input.chaosMode === 'HIGH_VALUE_ESCALATION') {
-    const targetSizeUsd = Math.min(
-      RISK_DEFAULTS.HARD_POSITION_CAP_USD * 0.9,
-      Math.max(safeCap * 1.85, safeCap + 120)
-    );
-    const rawBudget = (targetSizeUsd * volDenominator) / referenceCleanNetEdge;
-    return Number(Math.min(18_000, Math.max(1_600, Math.round(rawBudget))));
+    return Math.min(30_000, Math.round(safeCap * 40));
   }
 
-  const targetSizeUsd = Math.min(RISK_DEFAULTS.HARD_POSITION_CAP_USD * 0.8, safeCap * 0.68);
-  const rawBudget = (targetSizeUsd * volDenominator) / referenceCleanNetEdge;
-  return Number(Math.min(8_000, Math.max(400, Math.round(rawBudget))));
+  return Math.min(12_000, Math.round(safeCap * 3));
 }

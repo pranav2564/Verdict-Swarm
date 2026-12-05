@@ -126,8 +126,38 @@ export function verifyProposalsProvenance(
         continue;
       }
 
-      // Check numeric precision when claim cites a value on a numeric feed
-      if (claim.claimedValue !== undefined && resolved.value !== undefined) {
+      // Check claimedMetric matches the cited [src:<provider>:<key>@<timestamp>] tag
+      const expectedMetric = `${provider}:${key}`.toLowerCase();
+      const normalizedClaimedMetric = claim.claimedMetric.trim().toLowerCase();
+      const metricMatches =
+        normalizedClaimedMetric === expectedMetric ||
+        (provider === 'saucerswap' &&
+          key === 'depth' &&
+          normalizedClaimedMetric === 'saucerswap:imbalanceratio');
+
+      if (!metricMatches) {
+        hallucinatedSet.add(proposal.agentRole);
+        violations.push({
+          agentRole: proposal.agentRole,
+          sourceTag: claim.sourceTag,
+          claimedMetric: claim.claimedMetric,
+          reason: `Mismatched claimedMetric "${claim.claimedMetric}" for tag ${provider}:${key}`,
+        });
+        continue;
+      }
+
+      // Check numeric precision — numeric providers (pyth, chainlink, saucerswap) MUST supply claimedValue
+      if (resolved.value !== undefined) {
+        if (claim.claimedValue === undefined || !Number.isFinite(claim.claimedValue)) {
+          hallucinatedSet.add(proposal.agentRole);
+          violations.push({
+            agentRole: proposal.agentRole,
+            sourceTag: claim.sourceTag,
+            claimedMetric: claim.claimedMetric,
+            reason: `Missing required numeric claimedValue for ${provider}:${key}`,
+          });
+          continue;
+        }
         const denom = Math.max(Math.abs(resolved.value), 1e-9);
         const relErrPct = (Math.abs(claim.claimedValue - resolved.value) / denom) * 100;
         if (relErrPct > tolerancePct) {

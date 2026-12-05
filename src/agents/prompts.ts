@@ -79,12 +79,15 @@ export function formatDeskBriefing(role: BriefingRole, snapshot: MarketSnapshot)
   }
 
   if (role !== 'naive') {
+    const exampleShortTarget = Number((hbarAnchor * 0.88).toFixed(6));
+    const exampleShortStop = Number((hbarAnchor * 1.05).toFixed(6));
     sections.push(
       `STRICT PROVENANCE & RISK-REWARD RULES:
-1. Cite at least 2 claims from the exact data shown above.
-2. Copy each TAG string verbatim (e.g., [src:pyth:VOO/USD@1765...]).
-3. If you set claimedValue, copy the EXACT numeric value shown above without altering digits.
-4. For LONG HBAR/USD proposals, anchor entryPrice near $${hbarAnchor}. To satisfy the >=2.2:1 Reward-to-Risk ratio cleanly on small HBAR decimals, use targetPrice around $${exampleTarget} (+12%) and stopLossPrice around $${exampleStop} (-5%) (or proportional >=2.4:1 levels).`
+1. Cite 2 to 4 claims from the exact data shown above.
+2. Copy each TAG string verbatim into sourceTag (e.g., [src:pyth:VOO/USD@1765...], [src:chainlink:HBAR/USD@1765...], [src:saucerswap:midPrice@1765...], [src:news:coindesk-abc12345@1765...]).
+3. Set claimedMetric to the exact <provider>:<key> inside sourceTag (e.g., "pyth:VOO/USD", "chainlink:HBAR/USD", "saucerswap:midPrice", "news:coindesk-abc12345").
+4. For ALL numeric feeds (pyth, chainlink, saucerswap), claimedValue is REQUIRED and must copy the EXACT numeric value shown above without altering digits. For news items, omit claimedValue.
+5. Anchor entryPrice near $${hbarAnchor}. For LONG proposals use targetPrice > entryPrice and stopLossPrice < entryPrice (e.g., target $${exampleTarget}, stop $${exampleStop} for >=2.2:1 R:R). For SHORT proposals use targetPrice < entryPrice and stopLossPrice > entryPrice (e.g., target $${exampleShortTarget}, stop $${exampleShortStop} for >=2.2:1 R:R).`
     );
   }
 

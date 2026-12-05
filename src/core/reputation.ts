@@ -81,12 +81,13 @@ export function computeCycleReputationFeedback(input: {
   const fooledSet = new Set<StrategistRole>(redTeam.fooledAgents);
 
   return ROLES.map((role) => {
-    const proposal = proposals.find((p) => p.agentRole === role);
-    const hallucinatedByRole = redTeam.hallucinatedClaims.some((claim) =>
-      claim.toLowerCase().includes(`[${role}]`) ||
-      claim.toLowerCase().startsWith(`${role}:`) ||
-      (proposal && proposal.claims.some((c) => claim.includes(c.sourceTag)))
-    );
+    const hallucinatedByRole =
+      redTeam.hallucinatedAgents !== undefined
+        ? redTeam.hallucinatedAgents.includes(role)
+        : redTeam.hallucinatedClaims.some((claim) => {
+            const lower = claim.toLowerCase().trim();
+            return lower.startsWith(`[${role}]`) || lower.startsWith(`${role}:`);
+          });
 
     if (!redTeam.provenancePassed && hallucinatedByRole) {
       return {

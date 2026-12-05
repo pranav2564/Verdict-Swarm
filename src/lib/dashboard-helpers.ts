@@ -243,8 +243,53 @@ export function inspectClaimProvenance(
     };
   }
 
+  const expectedMetric = `${provider}:${key}`.toLowerCase();
+  const normalizedClaimedMetric = claim.claimedMetric.trim().toLowerCase();
+  const metricMatches =
+    normalizedClaimedMetric === expectedMetric ||
+    (provider === 'saucerswap' &&
+      key === 'depth' &&
+      normalizedClaimedMetric === 'saucerswap:imbalanceratio');
+
+  if (!metricMatches) {
+    return {
+      verified: false,
+      sourceTag: claim.sourceTag,
+      statement: claim.statement,
+      claimedMetric: claim.claimedMetric,
+      provider,
+      key,
+      tagTimestamp: tagTs,
+      snapshotTimestamp: snapshot.timestamp,
+      timestampDriftSec: minDrift,
+      claimedValue: claim.claimedValue ?? null,
+      snapshotValue,
+      relativeErrorPct: null,
+      reason: `Mismatched claimedMetric "${claim.claimedMetric}" for tag ${provider}:${key}`,
+      rawContext,
+    };
+  }
+
   let relativeErrorPct: number | null = null;
-  if (claim.claimedValue !== undefined && snapshotValue !== null) {
+  if (snapshotValue !== null) {
+    if (claim.claimedValue === undefined || !Number.isFinite(claim.claimedValue)) {
+      return {
+        verified: false,
+        sourceTag: claim.sourceTag,
+        statement: claim.statement,
+        claimedMetric: claim.claimedMetric,
+        provider,
+        key,
+        tagTimestamp: tagTs,
+        snapshotTimestamp: snapshot.timestamp,
+        timestampDriftSec: minDrift,
+        claimedValue: null,
+        snapshotValue,
+        relativeErrorPct: null,
+        reason: `Missing required numeric claimedValue for ${provider}:${key}`,
+        rawContext,
+      };
+    }
     const denom = Math.max(Math.abs(snapshotValue), 1e-9);
     relativeErrorPct = Number(((Math.abs(claim.claimedValue - snapshotValue) / denom) * 100).toFixed(4));
     if (relativeErrorPct > tolerancePct) {

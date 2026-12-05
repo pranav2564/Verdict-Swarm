@@ -64,12 +64,12 @@ export function resolveAppBaseUrl(options?: {
     if (!raw?.trim()) continue;
     const normalized = normalizeOrigin(raw);
     if (!normalized) continue;
-    if (options?.requirePublicHttps) {
-      return assertPublicHttpsUrl(normalized);
-    }
     // In Vercel production runtime, skip accidental localhost NEXT_PUBLIC_APP_URL if a Vercel host exists
     if (env.VERCEL && isLocalhostUrl(normalized)) {
       continue;
+    }
+    if (options?.requirePublicHttps) {
+      return assertPublicHttpsUrl(normalized);
     }
     return normalized;
   }

@@ -223,6 +223,7 @@ export async function runRedTeamCritic(input: RedTeamInput): Promise<RedTeamVerd
   return RedTeamVerdictSchema.parse({
     provenancePassed: provenance.passed,
     hallucinatedClaims,
+    hallucinatedAgents: provenance.hallucinatedAgents,
     oracleMaxDivergencePct: oracleCheck.maxDivergencePct,
     oracleCheckPassed: oracleCheck.passed,
     evoiGate,

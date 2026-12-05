@@ -64,6 +64,14 @@ export interface RunCycleOptions {
   identities?: StrategistIdentityMap;
   /** Injectable for tests; defaults to live Blocky402 x402 corroboration */
   paidCorroborationFn?: PaidCorroborationFn;
+  /** Injectable test hooks for deterministic orchestration testing (default to live implementations) */
+  buildSnapshotFn?: typeof buildMarketSnapshot;
+  runStrategistsFn?: typeof runCompetingStrategists;
+  runNaiveFn?: typeof runNaiveComparator;
+  executeSwapFn?: typeof executeGuardedSaucerSwapTrade;
+  createHitlFn?: typeof createHitlEscalation;
+  logHcsFn?: typeof logVerdictToHcs;
+  submitReputationFn?: typeof submitCycleReputationFeedback;
   /** Skip HCS logging only in pure offline tests */
   skipHcsLogging?: boolean;
   /** Skip ERC-8004 ReputationRegistry writes only in pure offline tests */
@@ -192,17 +200,24 @@ export async function runVerdictCycle(
     oracleSpikePercent: options.oracleSpikePercent,
   });
 
+  const buildSnapshotFn = options.buildSnapshotFn ?? buildMarketSnapshot;
+  const runStrategistsFn = options.runStrategistsFn ?? runCompetingStrategists;
+  const runNaiveFn = options.runNaiveFn ?? runNaiveComparator;
+  const executeSwapFn = options.executeSwapFn ?? executeGuardedSaucerSwapTrade;
+  const createHitlFn = options.createHitlFn ?? createHitlEscalation;
+  const logHcsFn = options.logHcsFn ?? logVerdictToHcs;
+  const submitReputationFn = options.submitReputationFn ?? submitCycleReputationFeedback;
+
   // Stage 1: Live Layer 1 Perception (Pyth Pro Lazer, Chainlink, SaucerSwap V3 REST, News/Chaos)
   emitProgress(1, 'snapshot', 'started', 'Capturing Pyth Pro Lazer, Chainlink & SaucerSwap V3 depth…');
-  const snapshot = await buildMarketSnapshot(chaosConfig);
+  const snapshot = await buildSnapshotFn(chaosConfig);
 
-  // Dynamically tune ticket budget against live realized volatility + resolved Sepolia risk.max_notional
+  // Volatility-independent drawdown budget scaled strictly from resolved Sepolia risk.max_notional
   const realizedVolatility = computeRealizedVolatility(snapshot.hbarPriceHistory);
   const drawdownBudgetUsd =
     options.drawdownBudgetUsd ??
     computeDynamicDrawdownBudgetUsd({
       maxNotionalUsd: ensPolicy.maxNotionalUsd,
-      realizedVolatility,
       chaosMode,
     });
   const hbarSpot = snapshot.pyth['HBAR/USD']?.price ?? snapshot.chainlink['HBAR/USD']?.price ?? 0;
@@ -216,8 +231,8 @@ export async function runVerdictCycle(
   // Stage 2a: Isolated Parallel Gemini Strategists + Naive Single-Agent Comparator
   emitProgress(2, 'desks', 'started', 'Running 3 isolated Gemini desks + Naive comparator…');
   const [proposals, naiveComparator] = await Promise.all([
-    runCompetingStrategists(snapshot, identities),
-    runNaiveComparator(snapshot),
+    runStrategistsFn(snapshot, identities),
+    runNaiveFn(snapshot),
   ]);
   const liveCount = [
     proposals[0].executionSource,
@@ -295,7 +310,7 @@ export async function runVerdictCycle(
   let hitlEscalation: HitlEscalationResult | null = null;
 
   if (verdict.verdict === 'APPROVE_AUTONOMOUS') {
-    swapExecution = await executeGuardedSaucerSwapTrade(
+    swapExecution = await executeSwapFn(
       {
         cycleId,
         direction: verdict.direction,
@@ -313,7 +328,7 @@ export async function runVerdictCycle(
       ? 'BLOCKED_BY_POLICY'
       : 'ALLOWED_AUTONOMOUS';
   } else if (verdict.verdict === 'ESCALATE_HITL') {
-    hitlEscalation = await createHitlEscalation(
+    hitlEscalation = await createHitlFn(
       {
         cycleId,
         direction: verdict.direction,
@@ -333,7 +348,7 @@ export async function runVerdictCycle(
   } else {
     // Even on DECLINE, run the single-policy-path check through ExecuteSaucerSwapTradeTool
     // so VerdictSwarmGuardrailPolicy actively blocks execution at preToolExecutionHook ($0 moved).
-    swapExecution = await executeGuardedSaucerSwapTrade(
+    swapExecution = await executeSwapFn(
       {
         cycleId,
         direction: verdict.direction,
@@ -379,7 +394,7 @@ export async function runVerdictCycle(
   let hcsReceipt: HcsSubmissionReceipt | null = null;
   if (!options.skipHcsLogging && /^0\.0\.\d+$/.test(activeTopicId)) {
     try {
-      hcsReceipt = await logVerdictToHcs(hcsMessage, activeTopicId);
+      hcsReceipt = await logHcsFn(hcsMessage, activeTopicId);
     } catch (err) {
       console.warn('[orchestrator] HCS logging warning:', err instanceof Error ? err.message : err);
     }
@@ -387,9 +402,13 @@ export async function runVerdictCycle(
 
   // Stage 4c: Post-Verdict ERC-8004 ReputationRegistry Feedback Anchored to HCS Sequence #
   let reputationUpdate: CycleReputationUpdateResult | null = null;
-  if (!options.skipReputationWrite && hcsReceipt && reputationSource === 'erc8004-live') {
+  if (
+    !options.skipReputationWrite &&
+    hcsReceipt &&
+    (reputationSource === 'erc8004-live' || Boolean(options.submitReputationFn))
+  ) {
     try {
-      reputationUpdate = await submitCycleReputationFeedback({
+      reputationUpdate = await submitReputationFn({
         cycleId,
         hcsTopicId: hcsReceipt.topicId,
         hcsSequenceNumber: hcsReceipt.sequenceNumber,

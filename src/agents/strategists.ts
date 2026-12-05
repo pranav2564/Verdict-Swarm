@@ -35,18 +35,49 @@ export const DEFAULT_STRATEGIST_IDENTITIES: StrategistIdentityMap = {
 
 const LlmProposalSchema = z.object({
   direction: DirectionSchema,
-  probabilities: z.object({
-    long: z.number().min(0).max(1),
-    short: z.number().min(0).max(1),
-    hold: z.number().min(0).max(1),
-  }),
+  probabilities: z
+    .object({
+      long: z.number().min(0).max(1),
+      short: z.number().min(0).max(1),
+      hold: z.number().min(0).max(1),
+    })
+    .describe('Probabilities for long, short, and hold summing to 1.0'),
   conviction: z.number().min(0).max(1),
   entryPrice: z.number().positive(),
   targetPrice: z.number().positive(),
   stopLossPrice: z.number().positive(),
-  rationale: z.string().max(550),
-  claims: z.array(ProvenanceClaimSchema).min(1).max(5),
+  rationale: z
+    .string()
+    .max(550)
+    .describe('Concise rationale strictly under 550 characters'),
+  claims: z
+    .array(
+      ProvenanceClaimSchema.describe(
+        'Claim with exact claimedMetric=<provider>:<key>, verbatim sourceTag, and required exact claimedValue for numeric feeds (pyth/chainlink/saucerswap)'
+      )
+    )
+    .min(1)
+    .max(5),
 });
+
+function formatSchemaError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const parts = [err.message];
+  const withCause = err as Error & { cause?: unknown; text?: string };
+  if (withCause.cause) {
+    const causeMsg =
+      withCause.cause instanceof Error
+        ? withCause.cause.message
+        : typeof withCause.cause === 'string'
+          ? withCause.cause
+          : JSON.stringify(withCause.cause);
+    parts.push(`cause=${causeMsg.slice(0, 350)}`);
+  }
+  if (typeof withCause.text === 'string' && withCause.text.length > 0) {
+    parts.push(`rawTextPreview=${withCause.text.slice(0, 180)}`);
+  }
+  return parts.join(' | ');
+}
 
 function normalizeProbabilities(p: { long: number; short: number; hold: number }) {
   const sum = p.long + p.short + p.hold;
@@ -147,52 +178,61 @@ async function runSingleStrategist(
 ): Promise<StrategistProposal> {
   const modelName = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const briefing = formatDeskBriefing(role, snapshot);
+  const systemPrompt = getStrategistSystemPrompt(role, identity.ensName);
+  const basePrompt = `${briefing}\n\nProduce your independent ${role.toUpperCase()} desk trading proposal for HBAR/USD in JSON.`;
+  const retryReminder =
+    '\n\nSCHEMA RETRY REMINDER: Strictly follow the JSON schema. Keep rationale <= 500 characters, include 2-3 claims where claimedMetric equals <provider>:<key>, copy sourceTag verbatim, include exact numeric claimedValue for pyth/chainlink/saucerswap claims, and output positive entryPrice, targetPrice, stopLossPrice.';
 
-  try {
-    const { output: object } = await generateText({
-      model: google(modelName),
-      output: Output.object({ schema: LlmProposalSchema }),
-      system: getStrategistSystemPrompt(role, identity.ensName),
-      prompt: `${briefing}\n\nProduce your independent ${role.toUpperCase()} desk trading proposal for HBAR/USD in JSON.`,
-      temperature: 0.2,
-    });
+  let lastError: unknown = null;
 
-    if (!object) {
-      throw new Error(`Empty structured output from ${modelName} for ${role} desk`);
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const { output: object } = await generateText({
+        model: google(modelName),
+        output: Output.object({ schema: LlmProposalSchema }),
+        system: systemPrompt,
+        prompt: attempt === 1 ? basePrompt : `${basePrompt}${retryReminder}`,
+        temperature: attempt === 1 ? 0.2 : 0.1,
+      });
+
+      if (!object) {
+        throw new Error(`Empty structured output from ${modelName} for ${role} desk`);
+      }
+
+      const normalizedProbs = normalizeProbabilities(object.probabilities);
+
+      // Pass raw LLM entry/target/stop straight through (zero silent clamping!) so
+      // evaluateDeterministicVerdict() genuinely catches invalid or <2:1 R:R LLM geometry.
+      return StrategistProposalSchema.parse({
+        agentRole: role,
+        ensName: identity.ensName,
+        erc8004AgentId: identity.erc8004AgentId,
+        direction: object.direction,
+        probabilities: normalizedProbs,
+        conviction: object.conviction,
+        entryPrice: Number(object.entryPrice.toFixed(6)),
+        targetPrice: Number(object.targetPrice.toFixed(6)),
+        stopLossPrice: Number(object.stopLossPrice.toFixed(6)),
+        rationale: object.rationale,
+        claims: object.claims,
+        executionSource: 'gemini-live',
+      });
+    } catch (err) {
+      lastError = err;
+      if (attempt === 1) {
+        console.warn(
+          `[strategist:${role}] Attempt 1 schema/output error — retrying once:`,
+          formatSchemaError(err)
+        );
+      }
     }
-
-    const normalizedProbs = normalizeProbabilities(object.probabilities);
-
-    // Ensure stop/target prices are strictly valid relative to entry
-    const hbarRef = snapshot.chainlink['HBAR/USD']?.price ?? object.entryPrice;
-    const entryPrice = object.entryPrice > 0 ? object.entryPrice : hbarRef;
-    const targetPrice =
-      object.direction === 'SHORT'
-        ? Math.min(object.targetPrice, entryPrice * 0.9)
-        : Math.max(object.targetPrice, entryPrice * 1.05);
-    const stopLossPrice =
-      object.direction === 'SHORT'
-        ? Math.max(object.stopLossPrice, entryPrice * 1.04)
-        : Math.min(object.stopLossPrice, entryPrice * 0.96);
-
-    return StrategistProposalSchema.parse({
-      agentRole: role,
-      ensName: identity.ensName,
-      erc8004AgentId: identity.erc8004AgentId,
-      direction: object.direction,
-      probabilities: normalizedProbs,
-      conviction: object.conviction,
-      entryPrice: Number(entryPrice.toFixed(6)),
-      targetPrice: Number(targetPrice.toFixed(6)),
-      stopLossPrice: Number(stopLossPrice.toFixed(6)),
-      rationale: object.rationale,
-      claims: object.claims,
-      executionSource: 'gemini-live',
-    });
-  } catch (err) {
-    console.warn(`[strategist:${role}] Gemini fallback engaged:`, err instanceof Error ? err.message : err);
-    return buildFallbackProposal(role, snapshot, identity);
   }
+
+  console.warn(
+    `[strategist:${role}] Gemini fallback engaged after 2 attempts:`,
+    formatSchemaError(lastError)
+  );
+  return buildFallbackProposal(role, snapshot, identity);
 }
 
 /**
