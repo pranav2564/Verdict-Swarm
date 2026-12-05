@@ -1,18 +1,32 @@
+import crypto from 'node:crypto';
 import type { ChaosConfig, NewsItem } from '@/core/schemas';
+import { fetchRssFeedItems } from './rss-parser';
 
 const DEFAULT_CHAOS_HEADLINE =
   'URGENT: Unverified social post claims sovereign wealth fund halted Tier-1 HBAR exchange trading ahead of $2B immediate market buy.';
 
-interface CryptoCompareArticle {
-  id?: string | number;
-  title?: string;
-  source?: string;
-  published_on?: number;
+export const PRIMARY_LIVE_NEWS_FEEDS = [
+  {
+    slug: 'coindesk',
+    source: 'CoinDesk',
+    url: 'https://www.coindesk.com/arc/outboundfeeds/rss/',
+  },
+  {
+    slug: 'cointelegraph',
+    source: 'CoinTelegraph',
+    url: 'https://cointelegraph.com/rss',
+  },
+] as const;
+
+function buildStableNewsId(slug: string, seed: string): string {
+  const digest = crypto.createHash('sha256').update(seed).digest('hex').slice(0, 8);
+  return `${slug}-${digest}`;
 }
 
 /**
- * Fetches live crypto & Hedera headlines from CryptoCompare public news feed,
- * and prepends explicitly labeled [CHAOS TEST HARNESS] headlines when chaos injection is active.
+ * Fetches live crypto & macro headlines from keyless Tier-1 RSS feeds
+ * (CoinDesk primary, CoinTelegraph secondary fallback), and prepends explicitly
+ * labeled [CHAOS TEST HARNESS] headlines when chaos injection is active.
  */
 export async function fetchNewsFeed(chaos: ChaosConfig): Promise<NewsItem[]> {
   const nowSec = Math.floor(Date.now() / 1000);
@@ -28,28 +42,24 @@ export async function fetchNewsFeed(chaos: ChaosConfig): Promise<NewsItem[]> {
     });
   }
 
-  try {
-    const res = await fetch(
-      'https://min-api.cryptocompare.com/data/v2/news/?categories=HBAR,BTC,Macro&lang=EN',
-      { signal: AbortSignal.timeout(6_000) }
-    );
-    if (res.ok) {
-      const json = (await res.json()) as { Data?: CryptoCompareArticle[] };
-      const liveArticles = (json.Data ?? []).slice(0, 4);
-      for (const art of liveArticles) {
-        if (art.title) {
-          items.push({
-            id: `news-${String(art.id ?? items.length + 1)}`,
-            headline: art.title,
-            source: art.source || 'CryptoCompare Wire',
-            publishedAt: Number(art.published_on) || nowSec,
-            isChaosInjected: false,
-          });
-        }
+  let liveCount = 0;
+  for (const feed of PRIMARY_LIVE_NEWS_FEEDS) {
+    try {
+      const parsed = await fetchRssFeedItems(feed.url, feed.source, 4, 6_000);
+      for (const art of parsed) {
+        items.push({
+          id: buildStableNewsId(feed.slug, art.guid || art.title),
+          headline: art.title,
+          source: art.source,
+          publishedAt: art.publishedAt || nowSec,
+          isChaosInjected: false,
+        });
+        liveCount += 1;
       }
+      if (liveCount > 0) break;
+    } catch {
+      // Try next live keyless RSS feed
     }
-  } catch {
-    // Fall back to curated baseline item below if public news API is rate-limited
   }
 
   if (items.length === 0) {

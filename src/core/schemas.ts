@@ -33,7 +33,7 @@ export const PythQuoteSchema = z.object({
   conf: z.number().nonnegative(),
   publishTime: z.number().int().positive(),
   change24hPct: z.number().optional(),
-  feedSource: z.enum(['pyth-hermes', 'public-spot-fallback', 'chaos-injected']),
+  feedSource: z.enum(['pyth-lazer', 'public-spot-fallback', 'chaos-injected']),
 });
 export type PythQuote = z.infer<typeof PythQuoteSchema>;
 
@@ -135,6 +135,7 @@ export type EvoIGateResult = z.infer<typeof EvoIGateResultSchema>;
 export const RedTeamVerdictSchema = z.object({
   provenancePassed: z.boolean(),
   hallucinatedClaims: z.array(z.string()),
+  hallucinatedAgents: z.array(StrategistRoleSchema).optional(),
   oracleMaxDivergencePct: z.number().nonnegative(),
   oracleCheckPassed: z.boolean(),
   evoiGate: EvoIGateResultSchema,

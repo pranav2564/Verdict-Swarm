@@ -12,10 +12,10 @@ import { fetchHbarPriceHistory, fetchSaucerSwapV3Perception } from './saucerswap
 
 /**
  * Captures an immutable, SHA-256 hashed Layer 1 MarketSnapshot across:
- * - Pyth Hermes 1ms cross-asset feeds (VOO, QQQ, XAU, EUR, BTC, ETH) + HBAR spot
+ * - Pyth Pro (Lazer) 200ms cross-asset feeds (VOO, QQQ, XAU, EUR, BTC, ETH) + independent HBAR spot
  * - Chainlink Hedera Testnet on-chain contracts (HBAR/USD, BTC/USD, ETH/USD)
  * - SaucerSwap V3 public REST orderbook depth & HBAR volatility candles
- * - Live crypto/Hedera news + explicitly labeled Chaos Test Harness overlays
+ * - Live keyless Tier-1 RSS news + explicitly labeled Chaos Test Harness overlays
  */
 export async function buildMarketSnapshot(
   rawChaos?: Partial<ChaosConfig>
@@ -35,7 +35,7 @@ export async function buildMarketSnapshot(
   const chainlinkHbar = chainlink['HBAR/USD']?.price ?? 0.05;
 
   const [pyth, saucerswapV3, hbarPriceHistory, news] = await Promise.all([
-    fetchPythCrossAssetFeeds(chainlinkHbar),
+    fetchPythCrossAssetFeeds(),
     fetchSaucerSwapV3Perception(chainlinkHbar),
     fetchHbarPriceHistory(chainlinkHbar),
     fetchNewsFeed(chaos),

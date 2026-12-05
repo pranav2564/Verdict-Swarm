@@ -7,7 +7,7 @@ export interface PythLazerFeedSpec {
 }
 
 /**
- * Verified Pyth Pro (Lazer) numeric feed IDs + canonical Hermes 32-byte IDs
+ * Verified Pyth Pro (Lazer) numeric feed IDs + canonical 32-byte Pyth feed IDs
  * for our 6 granted cross-asset feeds (Equities, Gold, FX, Crypto).
  */
 export const GRANTED_PYTH_FEEDS: readonly PythLazerFeedSpec[] = [
@@ -54,8 +54,17 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutM
   return (await res.json()) as T;
 }
 
-async function fetchPublicHbarSpot(chainlinkFallbackPrice?: number): Promise<PythQuote | null> {
+/**
+ * Fetches an independent live HBAR/USD spot benchmark across three separate venues
+ * (CoinGecko -> Binance -> Kraken).
+ *
+ * CRITICAL: Never copies Chainlink HBAR/USD as a self-fallback — returning `null` when
+ * all independent spot venues fail ensures `computeOracleDivergencePct()` never masks
+ * missing dual-oracle coverage with a bogus 0.00% self-comparison.
+ */
+async function fetchPublicHbarSpot(): Promise<PythQuote | null> {
   const nowSec = Math.floor(Date.now() / 1000);
+
   try {
     const cg = await fetchJsonWithTimeout<{
       'hedera-hashgraph'?: { usd?: number; usd_24h_change?: number };
@@ -103,18 +112,34 @@ async function fetchPublicHbarSpot(chainlinkFallbackPrice?: number): Promise<Pyt
       };
     }
   } catch {
-    // Fall back to Chainlink reference if public APIs are temporarily rate-limited
+    // Try Kraken public ticker next
   }
 
-  if (chainlinkFallbackPrice && chainlinkFallbackPrice > 0) {
-    return {
-      symbol: 'HBAR/USD',
-      feedId: 'fallback:chainlink-reference',
-      price: Number(chainlinkFallbackPrice.toFixed(6)),
-      conf: Number((chainlinkFallbackPrice * 0.002).toFixed(6)),
-      publishTime: nowSec,
-      feedSource: 'public-spot-fallback',
-    };
+  try {
+    const kr = await fetchJsonWithTimeout<{
+      error?: string[];
+      result?: Record<string, { c?: [string, string]; o?: string }>;
+    }>('https://api.kraken.com/0/public/Ticker?pair=HBARUSD', undefined, 6_000);
+    const ticker = kr.result ? Object.values(kr.result)[0] : undefined;
+    const usd = Number(ticker?.c?.[0]);
+    const open = Number(ticker?.o);
+    if (Number.isFinite(usd) && usd > 0) {
+      const change24hPct =
+        Number.isFinite(open) && open > 0
+          ? Number((((usd - open) / open) * 100).toFixed(2))
+          : undefined;
+      return {
+        symbol: 'HBAR/USD',
+        feedId: 'public:kraken:HBARUSD',
+        price: Number(usd.toFixed(6)),
+        conf: Number((usd * 0.001).toFixed(6)),
+        publishTime: nowSec,
+        change24hPct,
+        feedSource: 'public-spot-fallback',
+      };
+    }
+  } catch {
+    // All independent public spot venues unavailable — return null honestly
   }
 
   return null;
@@ -122,11 +147,9 @@ async function fetchPublicHbarSpot(chainlinkFallbackPrice?: number): Promise<Pyt
 
 /**
  * Fetches all 6 granted cross-asset prices from Pyth Pro (Lazer) in ONE 200ms POST call
- * (VOO, QQQ, XAU, EUR, BTC, ETH) using PYTH_API_KEY, plus live HBAR/USD spot benchmark.
+ * (VOO, QQQ, XAU, EUR, BTC, ETH) using PYTH_API_KEY, plus independent live HBAR/USD spot.
  */
-export async function fetchPythCrossAssetFeeds(
-  chainlinkHbarFallback?: number
-): Promise<Record<string, PythQuote>> {
+export async function fetchPythCrossAssetFeeds(): Promise<Record<string, PythQuote>> {
   const quotes: Record<string, PythQuote> = {};
   const apiKey = process.env.PYTH_API_KEY?.trim();
   const lazerUrl =
@@ -176,13 +199,13 @@ export async function fetchPythCrossAssetFeeds(
             price: Number(price.toFixed(price < 1 ? 6 : 4)),
             conf: Number((price * 0.0002).toFixed(price < 1 ? 6 : 4)),
             publishTime: tsSec,
-            feedSource: 'pyth-hermes',
+            feedSource: 'pyth-lazer',
           };
         }
       }
       return out;
     })().catch(() => ({} as Record<string, PythQuote>)),
-    fetchPublicHbarSpot(chainlinkHbarFallback),
+    fetchPublicHbarSpot(),
   ]);
 
   Object.assign(quotes, pythLoaded);
