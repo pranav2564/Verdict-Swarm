@@ -1,0 +1,49 @@
+{
+  "name": "verdict-swarm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "next build --turbopack",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "smoke": "tsx scripts/smoke-connectivity.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.132",
+    "@ensdomains/ensjs": "^5.4.0",
+    "@hashgraph/hedera-agent-kit": "^4.2.0",
+    "@hashgraph/hedera-agent-kit-ai-sdk": "^2.1.0",
+    "@hashgraphonline/standards-sdk": "^0.1.192",
+    "@hiero-ledger/sdk": "^2.91.0",
+    "@x402/core": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
+    "ai": "^7.1.0",
+    "chainlink-pricefeed-plugin": "^1.0.5",
+    "dotenv": "^16.4.7",
+    "graphql": "^16.10.0",
+    "hak-pyth-plugin": "^0.3.0",
+    "hak-saucerswap-plugin": "^2.1.1",
+    "lucide-react": "^0.511.0",
+    "next": "^15.5.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^2.15.3",
+    "viem": "^2.58.10",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.2"
+  }
+}
