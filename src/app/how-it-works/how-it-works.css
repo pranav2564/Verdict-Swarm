@@ -1,0 +1,795 @@
+/* Ported 1:1 from Verdict Swarm How It Works Juice design (scoped cleanly under .hiw-shell) */
+
+.hiw-shell {
+  background-color: var(--bg-void);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+  min-height: 100vh;
+}
+
+.hiw-shell a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.hiw-shell .hiw-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 56px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--rule);
+  padding: 0 var(--margin);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.hiw-shell .hiw-header-left {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.hiw-shell .hiw-top-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 56px;
+}
+
+.hiw-shell .hiw-nav-link {
+  position: relative;
+  height: 56px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  transition: color 120ms ease;
+  white-space: nowrap;
+}
+
+.hiw-shell .hiw-nav-link:hover,
+.hiw-shell .hiw-nav-link.active {
+  color: var(--ink-primary);
+}
+
+.hiw-shell .hiw-nav-link.active::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  background: var(--jade);
+}
+
+.hiw-shell .hiw-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
+  background: var(--jade);
+  color: var(--ink-black);
+  border: 1px solid var(--jade);
+  border-radius: 3px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  transition: filter 120ms ease, transform 100ms ease;
+  white-space: nowrap;
+}
+
+.hiw-shell .hiw-btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.hiw-shell .hiw-btn-primary:active {
+  transform: scale(0.98);
+}
+
+.hiw-shell .hiw-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  background: var(--bg-well);
+  color: var(--ink-primary);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+  white-space: nowrap;
+}
+
+.hiw-shell .hiw-btn-secondary:hover {
+  background: var(--rule);
+  border-color: var(--rule-hover);
+}
+
+.hiw-shell .hiw-btn-hero-primary {
+  height: 38px;
+  padding: 0 18px;
+  font-size: 12.5px;
+}
+
+.hiw-shell .hiw-page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 var(--margin) 72px;
+}
+
+.hiw-shell .hiw-section {
+  margin-top: 72px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
+}
+
+.hiw-shell .hiw-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+  flex-wrap: wrap;
+}
+
+.hiw-shell .hiw-section-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 8px;
+}
+
+.hiw-shell .hiw-section-title {
+  font-family: var(--font-serif);
+  font-size: clamp(24px, 2.6vw, 32px);
+  font-weight: 400;
+  letter-spacing: -0.6px;
+  line-height: 1.15;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.hiw-shell .hiw-section-note {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+
+/* Editorial Hero */
+.hiw-shell .hiw-hero {
+  padding: 72px 0 56px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.hiw-shell .hiw-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+  padding: 5px 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  margin-bottom: 24px;
+}
+
+.hiw-shell .hiw-hero-headline {
+  font-family: var(--font-serif);
+  font-size: clamp(34px, 4.6vw, 56px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -1.2px;
+  color: var(--ink-primary);
+  max-width: 960px;
+  margin: 0;
+}
+
+.hiw-shell .hiw-hero-subline {
+  margin: 22px 0 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  max-width: 740px;
+}
+
+.hiw-shell .hiw-hero-actions {
+  margin-top: 32px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Side-by-Side Contrast */
+.hiw-shell .hiw-contrast-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+}
+
+.hiw-shell .hiw-contrast-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  position: relative;
+}
+
+.hiw-shell .hiw-contrast-card.danger {
+  border-top: 2px solid var(--vermilion);
+}
+
+.hiw-shell .hiw-contrast-card.safe {
+  border-top: 2px solid var(--jade);
+}
+
+.hiw-shell .hiw-contrast-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hiw-shell .hiw-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  border-radius: 2px;
+}
+
+.hiw-shell .hiw-stamp-danger {
+  background: var(--vermilion);
+  color: var(--ink-black);
+}
+
+.hiw-shell .hiw-stamp-safe {
+  background: var(--jade);
+  color: var(--ink-black);
+}
+
+.hiw-shell .hiw-contrast-title {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: -0.4px;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.hiw-shell .hiw-contrast-body {
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.hiw-shell .hiw-contrast-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0 0;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.hiw-shell .hiw-contrast-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--ink-secondary);
+}
+
+.hiw-shell .hiw-mark-bad {
+  color: var(--vermilion);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.hiw-shell .hiw-mark-good {
+  color: var(--jade);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* 4-Stage Pipeline Diagram */
+.hiw-shell .hiw-pipeline-flow-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  margin-bottom: 16px;
+}
+
+.hiw-shell .hiw-flow-tab {
+  height: 44px;
+  padding: 0 14px;
+  background: none;
+  border: none;
+  border-right: 1px solid var(--rule);
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 140ms ease, color 140ms ease;
+  text-align: left;
+}
+
+.hiw-shell .hiw-flow-tab:last-child {
+  border-right: none;
+}
+
+.hiw-shell .hiw-flow-tab:hover {
+  background: var(--bg-step-active);
+  color: var(--ink-secondary);
+}
+
+.hiw-shell .hiw-flow-tab.active {
+  background: var(--bg-step-active);
+  color: var(--ink-primary);
+}
+
+.hiw-shell .hiw-flow-tab::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: transparent;
+}
+
+.hiw-shell .hiw-flow-tab.active::before {
+  background: var(--jade);
+}
+
+.hiw-shell .hiw-flow-num {
+  color: var(--jade);
+  font-weight: 600;
+}
+
+.hiw-shell .hiw-pipeline-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.hiw-shell .hiw-stage-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.hiw-shell .hiw-stage-card.highlighted {
+  border-color: var(--jade);
+  background: var(--bg-well);
+}
+
+.hiw-shell .hiw-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.hiw-shell .hiw-stage-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hiw-shell .hiw-stage-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--jade);
+  background: var(--bg-well);
+  border: 1px solid var(--rule);
+  padding: 2px 7px;
+  border-radius: 2px;
+}
+
+.hiw-shell .hiw-stage-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.hiw-shell .hiw-stage-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+}
+
+.hiw-shell .hiw-stage-desc {
+  font-size: 13px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+  margin: 0;
+}
+
+.hiw-shell .hiw-stage-desc code,
+.hiw-shell .hiw-vs-text code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-primary);
+}
+
+.hiw-shell .hiw-stage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hiw-shell .hiw-mono-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  background: var(--bg-well);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-secondary);
+}
+
+.hiw-shell .hiw-mono-chip.clickable {
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.hiw-shell .hiw-mono-chip.clickable:hover {
+  border-color: var(--rule-hover);
+  color: var(--ink-primary);
+}
+
+.hiw-shell .hiw-tier-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.hiw-shell .hiw-tier-row {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 10px;
+  background: var(--bg-well);
+  border: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.hiw-shell .hiw-tier-cond {
+  font-weight: 600;
+}
+
+.hiw-shell .hiw-tier-cond.jade { color: var(--jade); }
+.hiw-shell .hiw-tier-cond.brass { color: var(--brass); }
+.hiw-shell .hiw-tier-cond.vermilion { color: var(--vermilion); }
+
+.hiw-shell .hiw-tier-out {
+  color: var(--ink-secondary);
+}
+
+/* Interactive Live Demo Playbook */
+.hiw-shell .hiw-playbook-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.hiw-shell .hiw-demo-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  transition: border-color 140ms ease;
+}
+
+.hiw-shell .hiw-demo-card:hover {
+  border-color: var(--rule-hover);
+}
+
+.hiw-shell .hiw-demo-card.featured {
+  grid-column: 1 / -1;
+  border-left: 2px solid var(--jade);
+}
+
+.hiw-shell .hiw-demo-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hiw-shell .hiw-demo-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hiw-shell .hiw-demo-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hiw-shell .hiw-demo-num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+
+.hiw-shell .hiw-live-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--jade);
+  border: 1px solid rgba(63, 178, 127, 0.45);
+  padding: 1px 6px;
+  border-radius: 2px;
+  letter-spacing: 0.3px;
+}
+
+.hiw-shell .hiw-demo-time {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+  background: var(--bg-well);
+  border: 1px solid var(--rule);
+  padding: 2px 7px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.hiw-shell .hiw-demo-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.hiw-shell .hiw-demo-vs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.hiw-shell .hiw-vs-box {
+  background: var(--bg-well);
+  border: 1px solid var(--rule);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hiw-shell .hiw-vs-label {
+  font-family: var(--font-mono);
+  font-size: 8.8px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.hiw-shell .hiw-vs-label.naive { color: var(--vermilion); }
+.hiw-shell .hiw-vs-label.swarm { color: var(--jade); }
+
+.hiw-shell .hiw-vs-text {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.hiw-shell .hiw-demo-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.hiw-shell .hiw-demo-route {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+
+.hiw-shell .hiw-btn-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--bg-well);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+
+.hiw-shell .hiw-btn-run:hover {
+  background: var(--jade);
+  border-color: var(--jade);
+  color: var(--ink-black);
+}
+
+/* Compact Visual Key */
+.hiw-shell .hiw-key-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.hiw-shell .hiw-key-row {
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.hiw-shell .hiw-key-term {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.hiw-shell .hiw-key-desc {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  text-align: right;
+}
+
+/* Closing CTA Band */
+.hiw-shell .hiw-closing-band {
+  margin-top: 72px;
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  padding: 36px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}
+
+.hiw-shell .hiw-closing-title {
+  font-family: var(--font-serif);
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 400;
+  letter-spacing: -0.5px;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.hiw-shell .hiw-closing-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 960px) {
+  .hiw-shell .hiw-contrast-grid,
+  .hiw-shell .hiw-pipeline-grid,
+  .hiw-shell .hiw-playbook-grid,
+  .hiw-shell .hiw-key-grid {
+    grid-template-columns: 1fr;
+  }
+  .hiw-shell .hiw-pipeline-flow-bar {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .hiw-shell .hiw-flow-tab {
+    border-bottom: 1px solid var(--rule);
+  }
+}
+
+@media (max-width: 680px) {
+  .hiw-shell .hiw-header {
+    height: auto;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+  }
+  .hiw-shell .hiw-top-nav {
+    height: 38px;
+  }
+  .hiw-shell .hiw-nav-link {
+    height: 38px;
+    padding: 0 8px;
+  }
+  .hiw-shell .hiw-page {
+    padding: 0 14px 48px;
+  }
+  .hiw-shell .hiw-hero {
+    padding: 44px 0 36px;
+  }
+  .hiw-shell .hiw-demo-vs {
+    grid-template-columns: 1fr;
+  }
+  .hiw-shell .hiw-tier-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .hiw-shell .hiw-key-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .hiw-shell .hiw-key-desc {
+    text-align: left;
+  }
+  .hiw-shell .hiw-closing-band {
+    padding: 24px 20px;
+  }
+}
