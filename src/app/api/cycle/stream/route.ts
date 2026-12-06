@@ -10,7 +10,6 @@ const RunCycleRequestSchema = z.object({
   chaosMode: ChaosModeSchema.default('NONE'),
   injectedHeadline: z.string().max(300).optional(),
   oracleSpikePercent: z.number().min(0).max(100).optional(),
-  drawdownBudgetUsd: z.number().positive().max(10_000).optional(),
 });
 
 function formatSseFrame(event: string, data: unknown): string {
@@ -55,7 +54,6 @@ export async function POST(request: NextRequest) {
           chaosMode: parsed.data.chaosMode,
           injectedHeadline: parsed.data.injectedHeadline,
           oracleSpikePercent: parsed.data.oracleSpikePercent,
-          drawdownBudgetUsd: parsed.data.drawdownBudgetUsd,
           onProgress: (ev: CycleProgressEvent) => {
             push('stage', ev);
           },

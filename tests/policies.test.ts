@@ -1,6 +1,6 @@
 import { AgentMode, TOOL_TYPE, type Context } from '@hashgraph/hedera-agent-kit';
 import type { Client } from '@hiero-ledger/sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hbarToTinybars } from '@/hedera/client';
 import {
   evaluateGuardrailDecision,
@@ -12,6 +12,7 @@ import { computeTestnetSwapHbar } from '@/hedera/saucerswap-v2-exec';
 import {
   createHakExecutionContext,
   DeleteScheduledTradeTool,
+  executeGuardedSaucerSwapTrade,
   ExecuteSaucerSwapTradeTool,
 } from '@/hedera/tools';
 
@@ -388,6 +389,48 @@ describe('VerdictSwarmGuardrailPolicy (HAK v4 2-arg AbstractPolicy)', () => {
         VERDICT_SWARM_TOOL_NAMES.DELETE_SCHEDULED_TRADE
       )
     ).resolves.toBeUndefined();
+  });
+
+  it('rejects a forged humanApprovalSignTxId when Mirror Node does not confirm an executed VerdictSwarm HITL schedule', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        creator_account_id: '0.0.9999999', // Not our operator
+        memo: 'Spoofed external schedule',
+        deleted: false,
+        executed_timestamp: null,
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const mockClient = {
+        operatorAccountId: { toString: () => '0.0.11726910' },
+      } as unknown as Client;
+
+      const result = await executeGuardedSaucerSwapTrade(
+        {
+          cycleId: 'vs-forged-signtx',
+          direction: 'LONG',
+          notionalUsd: 420,
+          maxAutonomousNotionalUsd: 250,
+          oracleDivergencePct: 0.2,
+          provenancePassed: true,
+          attackDetected: false,
+          rewardToRisk: 2.5,
+          minRewardToRisk: 2.0,
+          humanApprovedScheduleId: '0.0.99887766',
+          humanApprovalSignTxId: '0.0.9999@1796500000.000000001',
+        },
+        { client: mockClient, hcsTopicId: '' }
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result.executed).toBe(false);
+      expect(result.blockedByPolicy).toBe(true);
+      expect(result.policyReasons).toContain('UNVERIFIED_HUMAN_APPROVAL_SCHEDULE');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

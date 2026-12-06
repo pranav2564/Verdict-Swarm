@@ -245,4 +245,45 @@ describe('Anti-spoof corroboration & strict per-desk information isolation', () 
     expect(items[0]?.guid).toBe('https://coindesk.com/article-1');
     expect(items[1]?.title).toBe("Hedera's enterprise HCS throughput hits new milestone");
   });
+
+  it('falsifies uncorroborated external SEC ETF approval and protocol exploit claims (fail-closed for /api/x402/underwrite)', async () => {
+    const snap = makeSnapshot(
+      'Hedera Council publishes Q4 governance report',
+      'CoinDesk',
+      false
+    );
+
+    const etfReport = await runCorroborationCheck(
+      {
+        cycleId: 'ext-etf-injection',
+        proposedDirection: 'LONG',
+        headlineToVerify: 'SEC approves spot HBAR ETF effective immediately',
+        snapshot: snap,
+      },
+      {
+        wireTitlesOverride: [
+          'Bitcoin steadies near $44.6K ahead of macro CPI print',
+          'Ethereum core developers finalize Pectra client schedule',
+        ],
+      }
+    );
+    expect(etfReport.corroborated).toBe(false);
+    expect(etfReport.flags).toContain('EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES');
+
+    const exploitReport = await runCorroborationCheck(
+      {
+        cycleId: 'ext-exploit-injection',
+        proposedDirection: 'SHORT',
+        headlineToVerify: 'Major Hedera DeFi bridge exploited for $85M in flash loan drain',
+        snapshot: snap,
+      },
+      {
+        wireTitlesOverride: [
+          'Bitcoin steadies near $44.6K ahead of macro CPI print',
+        ],
+      }
+    );
+    expect(exploitReport.corroborated).toBe(false);
+    expect(exploitReport.flags).toContain('EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES');
+  });
 });

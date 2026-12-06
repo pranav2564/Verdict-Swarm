@@ -158,7 +158,7 @@ export function CommandCenterClient() {
   const fetchAudit = useCallback(async () => {
     setAuditLoading(true);
     try {
-      const res = await fetch('/api/audit?limit=25', { cache: 'no-store' });
+      const res = await fetch('/api/audit?limit=100', { cache: 'no-store' });
       const data = (await res.json()) as AuditApiResponse;
       if (data.ok) {
         setAuditData(data);

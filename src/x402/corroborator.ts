@@ -41,8 +41,11 @@ export const CORROBORATION_WIRE_FEEDS = [
 const EXTRAORDINARY_CLAIM_PATTERNS = [
   /trading halt|halted on|exchange halt/i,
   /sovereign (wealth )?fund/i,
-  /\$\d+(\.\d+)?\s?(b|bn|billion)/i,
+  /\$\d+(\.\d+)?\s?(b|bn|billion|m|mn|million)\b/i,
   /emergency (sec|cftc|fed|regulator)/i,
+  /\b(sec|cftc|fed)\s+(approves?|rejects?|sues?|halts?|freezes?)\b/i,
+  /\b(spot\s+)?etf\s+(approved|approval|rejected|launch(ed)?)\b/i,
+  /\b(hacked|exploited|insolven(t|cy)|bankrupt(cy)?)\b/i,
   /immediate market buy|emergency freeze|delist/i,
   /urgent:|breaking:/i,
 ];

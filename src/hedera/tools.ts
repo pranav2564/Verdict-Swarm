@@ -557,16 +557,18 @@ export async function executeGuardedSaucerSwapTrade(
   const client = options?.client ?? getOperatorClient();
   const operatorId = client.operatorAccountId?.toString() || getOperatorConfig().accountId;
 
-  // Verify any supplied humanApprovedScheduleId before passing to VerdictSwarmGuardrailPolicy
+  // Verify any supplied humanApprovedScheduleId against HITL store / Hedera Mirror Node
+  // whenever humanApprovalVerified is omitted (never trust an unverified signTxId string).
   let resolvedParams: ExecuteSaucerSwapTradeParams = params;
   if (
     params.humanApprovedScheduleId &&
     params.notionalUsd > params.maxAutonomousNotionalUsd &&
     params.humanApprovalVerified === undefined
   ) {
-    const verified = params.humanApprovalSignTxId
-      ? true
-      : await verifyHumanApprovedSchedule(params.humanApprovedScheduleId, operatorId);
+    const verified = await verifyHumanApprovedSchedule(
+      params.humanApprovedScheduleId,
+      operatorId
+    );
     resolvedParams = {
       ...params,
       humanApprovalVerified: verified,

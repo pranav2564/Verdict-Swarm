@@ -55,8 +55,9 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutM
 }
 
 /**
- * Fetches an independent live HBAR/USD spot benchmark across three separate venues
- * (CoinGecko -> Binance -> Kraken).
+ * Fetches an independent live HBAR/USD spot benchmark across four separate venues
+ * prioritizing US/Vercel-friendly keyless tickers first:
+ * Kraken -> Coinbase Exchange -> CoinGecko -> Binance.
  *
  * CRITICAL: Never copies Chainlink HBAR/USD as a self-fallback — returning `null` when
  * all independent spot venues fail ensures `computeOracleDivergencePct()` never masks
@@ -65,6 +66,57 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutM
 async function fetchPublicHbarSpot(): Promise<PythQuote | null> {
   const nowSec = Math.floor(Date.now() / 1000);
 
+  // 1. Kraken public ticker (US/global friendly, keyless, low latency on Vercel)
+  try {
+    const kr = await fetchJsonWithTimeout<{
+      error?: string[];
+      result?: Record<string, { c?: [string, string]; o?: string }>;
+    }>('https://api.kraken.com/0/public/Ticker?pair=HBARUSD', undefined, 6_000);
+    const ticker = kr.result ? Object.values(kr.result)[0] : undefined;
+    const usd = Number(ticker?.c?.[0]);
+    const open = Number(ticker?.o);
+    if (Number.isFinite(usd) && usd > 0) {
+      const change24hPct =
+        Number.isFinite(open) && open > 0
+          ? Number((((usd - open) / open) * 100).toFixed(2))
+          : undefined;
+      return {
+        symbol: 'HBAR/USD',
+        feedId: 'public:kraken:HBARUSD',
+        price: Number(usd.toFixed(6)),
+        conf: Number((usd * 0.001).toFixed(6)),
+        publishTime: nowSec,
+        change24hPct,
+        feedSource: 'public-spot-fallback',
+      };
+    }
+  } catch {
+    // Try Coinbase Exchange next
+  }
+
+  // 2. Coinbase Exchange public ticker (US/global friendly, keyless)
+  try {
+    const cb = await fetchJsonWithTimeout<{ price?: string }>(
+      'https://api.exchange.coinbase.com/products/HBAR-USD/ticker',
+      undefined,
+      6_000
+    );
+    const usd = Number(cb.price);
+    if (Number.isFinite(usd) && usd > 0) {
+      return {
+        symbol: 'HBAR/USD',
+        feedId: 'public:coinbase:HBAR-USD',
+        price: Number(usd.toFixed(6)),
+        conf: Number((usd * 0.001).toFixed(6)),
+        publishTime: nowSec,
+        feedSource: 'public-spot-fallback',
+      };
+    }
+  } catch {
+    // Try CoinGecko next
+  }
+
+  // 3. CoinGecko simple price (global fallback)
   try {
     const cg = await fetchJsonWithTimeout<{
       'hedera-hashgraph'?: { usd?: number; usd_24h_change?: number };
@@ -91,6 +143,7 @@ async function fetchPublicHbarSpot(): Promise<PythQuote | null> {
     // Try Binance next
   }
 
+  // 4. Binance 24hr ticker (non-US fallback)
   try {
     const bn = await fetchJsonWithTimeout<{ lastPrice?: string; priceChangePercent?: string }>(
       'https://api.binance.com/api/v3/ticker/24hr?symbol=HBARUSDT',
@@ -108,33 +161,6 @@ async function fetchPublicHbarSpot(): Promise<PythQuote | null> {
         change24hPct: Number.isFinite(Number(bn.priceChangePercent))
           ? Number(Number(bn.priceChangePercent).toFixed(2))
           : undefined,
-        feedSource: 'public-spot-fallback',
-      };
-    }
-  } catch {
-    // Try Kraken public ticker next
-  }
-
-  try {
-    const kr = await fetchJsonWithTimeout<{
-      error?: string[];
-      result?: Record<string, { c?: [string, string]; o?: string }>;
-    }>('https://api.kraken.com/0/public/Ticker?pair=HBARUSD', undefined, 6_000);
-    const ticker = kr.result ? Object.values(kr.result)[0] : undefined;
-    const usd = Number(ticker?.c?.[0]);
-    const open = Number(ticker?.o);
-    if (Number.isFinite(usd) && usd > 0) {
-      const change24hPct =
-        Number.isFinite(open) && open > 0
-          ? Number((((usd - open) / open) * 100).toFixed(2))
-          : undefined;
-      return {
-        symbol: 'HBAR/USD',
-        feedId: 'public:kraken:HBARUSD',
-        price: Number(usd.toFixed(6)),
-        conf: Number((usd * 0.001).toFixed(6)),
-        publishTime: nowSec,
-        change24hPct,
         feedSource: 'public-spot-fallback',
       };
     }

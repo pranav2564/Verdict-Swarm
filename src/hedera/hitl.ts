@@ -235,7 +235,7 @@ export async function hydrateHitlQueueFromChain(options?: {
   if (!auditStream) {
     const topicId = options?.hcsTopicId?.trim() || getConfiguredHcsTopicId();
     if (/^0\.0\.\d+$/.test(topicId)) {
-      auditStream = await fetchHcsAuditStream(topicId, options?.limit ?? 40).catch(() => null);
+      auditStream = await fetchHcsAuditStream(topicId, options?.limit ?? 100).catch(() => null);
     }
   }
 
@@ -324,7 +324,7 @@ export async function hydrateSingleHitlRecordFromChain(
 
   const topicId = options?.hcsTopicId?.trim() || getConfiguredHcsTopicId();
   const auditStream = /^0\.0\.\d+$/.test(topicId)
-    ? await fetchHcsAuditStream(topicId, 50).catch(() => null)
+    ? await fetchHcsAuditStream(topicId, 100).catch(() => null)
     : null;
 
   const existing = getHitlRecord(trimmed);
