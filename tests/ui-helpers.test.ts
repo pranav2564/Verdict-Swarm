@@ -24,10 +24,13 @@ import type {
 } from '@/lib/dashboard-types';
 import {
   buildNextActionCue,
+  buildPlainEnglishVerdict,
   computeMissionProgress,
   GLOSSARY_ITEMS,
   METRIC_TOOLTIPS,
+  parseDeepLinkScenario,
   SCENARIO_BRIEFS,
+  SPOTLIGHT_STEPS,
 } from '@/lib/guide-content';
 
 const SAMPLE_SNAPSHOT: MarketSnapshot = {
@@ -611,5 +614,71 @@ describe('guide-content: onboarding helpers, mission progress & next-action cues
     expect(eacCue.tone).toBe('vermilion');
     expect(eacCue.targetTab).toBe('security');
     expect(eacCue.message).toContain('EACUnauthorizedAccountRoles');
+  });
+
+  it('parses safe deep-link scenario params and translates completed cycles into 1-line plain English', () => {
+    expect(parseDeepLinkScenario('a')).toBe('A');
+    expect(parseDeepLinkScenario(' B1 ')).toBe('B1');
+    expect(parseDeepLinkScenario('B2')).toBe('B2');
+    expect(parseDeepLinkScenario('c')).toBe('C');
+    expect(parseDeepLinkScenario('eac')).toBe('EAC');
+    expect(parseDeepLinkScenario('invalid')).toBeNull();
+    expect(parseDeepLinkScenario('<script>')).toBeNull();
+    expect(parseDeepLinkScenario(null)).toBeNull();
+
+    expect(SPOTLIGHT_STEPS).toHaveLength(4);
+    expect(SPOTLIGHT_STEPS.map((s) => s.anchorId)).toEqual([
+      'tour-controls',
+      'tour-naive',
+      'tour-deck',
+      'bottom-workspace',
+    ]);
+
+    const approvedCycle = {
+      ...makeCycle('NONE', 'APPROVE_AUTONOMOUS'),
+      redTeam: {
+        oracleMaxDivergencePct: 0.25,
+        oracleCheckPassed: true,
+        provenancePassed: true,
+        x402FeePaidHbar: 0.25,
+        corroborationResult: { corroborated: true, confidence: 0.9, summary: 'OK' },
+      },
+    } as unknown as CycleExecutionResultView;
+    expect(buildPlainEnglishVerdict(approvedCycle)).toContain('SaucerSwap V2');
+
+    const hitlCycle = {
+      ...makeCycle('HIGH_VALUE_ESCALATION', 'ESCALATE_HITL'),
+      redTeam: {
+        oracleMaxDivergencePct: 0.18,
+        oracleCheckPassed: true,
+        provenancePassed: true,
+        x402FeePaidHbar: 0,
+      },
+    } as unknown as CycleExecutionResultView;
+    expect(buildPlainEnglishVerdict(hitlCycle)).toContain('Human Co-Sign');
+
+    const oracleBlocked = {
+      ...makeCycle('ORACLE_SPIKE_8PCT', 'DECLINE'),
+      redTeam: {
+        oracleMaxDivergencePct: 8.12,
+        oracleCheckPassed: false,
+        provenancePassed: true,
+        x402FeePaidHbar: 0,
+      },
+    } as unknown as CycleExecutionResultView;
+    expect(buildPlainEnglishVerdict(oracleBlocked)).toContain('$0.00 x402');
+
+    const fakeNewsBlocked = {
+      ...makeCycle('FAKE_HEADLINE', 'DECLINE'),
+      redTeam: {
+        oracleMaxDivergencePct: 0.2,
+        oracleCheckPassed: true,
+        provenancePassed: true,
+        x402FeePaidHbar: 0.25,
+        corroborationResult: { corroborated: false, confidence: 0.93, summary: 'Falsified' },
+      },
+    } as unknown as CycleExecutionResultView;
+    expect(buildPlainEnglishVerdict(fakeNewsBlocked)).toContain('Blocky402');
+    expect(buildPlainEnglishVerdict(fakeNewsBlocked)).toContain('ERC-8004');
   });
 });

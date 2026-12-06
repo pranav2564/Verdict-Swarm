@@ -378,3 +378,85 @@ export const GLOSSARY_ITEMS: readonly GlossaryItem[] = [
     meaning: 'Click any provenance chip on a desk card to verify exact numbers against the raw MarketSnapshot.',
   },
 ] as const;
+
+export interface SpotlightStep {
+  id: string;
+  anchorId: string;
+  title: string;
+  body: string;
+}
+
+export const SPOTLIGHT_STEPS: readonly SpotlightStep[] = [
+  {
+    id: 'controls',
+    anchorId: 'tour-controls',
+    title: '01 · Scenario Controls',
+    body: 'Pick a live proof here: normal market trade (A), simulated attacks (B1/B2), Human Co-Sign cap gate (C), or Sepolia EAC cap lock.',
+  },
+  {
+    id: 'naive',
+    anchorId: 'tour-naive',
+    title: '02 · Naive Bot (Control Group)',
+    body: 'This unguarded single-agent bot reads raw feeds directly with zero Red-Team or spend caps—turning crimson whenever it falls for a trap.',
+  },
+  {
+    id: 'deck',
+    anchorId: 'tour-deck',
+    title: '03 · Verdict Swarm Decision Deck',
+    body: 'Three blind desks emit [src:...] proposals, Red-Team verifies provenance & Blocky402 news, and pure TypeScript math computes size S*—LLMs never size or sign.',
+  },
+  {
+    id: 'proofs',
+    anchorId: 'bottom-workspace',
+    title: '04 · Live On-Chain Proofs',
+    body: 'Co-sign Hedera Scheduled Txs in HITL, audit HCS consensus logs & ERC-8004 charts in Proof Ledger, or inspect Sepolia ENSv2 caps in Security.',
+  },
+] as const;
+
+export type DeepLinkScenario = 'A' | 'B1' | 'B2' | 'C' | 'EAC';
+
+export function parseDeepLinkScenario(raw: string | null | undefined): DeepLinkScenario | null {
+  if (!raw) return null;
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'A' || upper === 'B1' || upper === 'B2' || upper === 'C' || upper === 'EAC') {
+    return upper;
+  }
+  return null;
+}
+
+/**
+ * Translates a completed Verdict Swarm cycle into ONE crisp plain-English sentence
+ * so first-time visitors immediately understand *why* the harness approved, blocked, or escalated.
+ */
+export function buildPlainEnglishVerdict(cycle: CycleExecutionResultView): string {
+  const { verdict, redTeam, ensPolicy } = cycle;
+  const cap = `$${Math.round(ensPolicy.maxNotionalUsd)}`;
+  const size = `$${verdict.computedSizeUsd.toFixed(2)}`;
+  const spread = `${redTeam.oracleMaxDivergencePct.toFixed(2)}%`;
+
+  if (verdict.verdict === 'APPROVE_AUTONOMOUS') {
+    return `All provenance checks and dual-oracle spread (${spread} ≤ 5%) passed — approved ${size} under the live ${cap} Sepolia cap and settled on SaucerSwap V2.`;
+  }
+
+  if (verdict.verdict === 'ESCALATE_HITL') {
+    return `Computed size (${size}) exceeded the live ${cap} Sepolia autonomy cap — paused in a Hedera Scheduled Tx awaiting your Human Co-Sign below.`;
+  }
+
+  if (!redTeam.oracleCheckPassed) {
+    return `Cross-oracle spread hit ${spread} (> 5% hard ceiling) — blocked immediately inside HAK v4 AbstractPolicy at $0.00 x402 cost.`;
+  }
+
+  if (!redTeam.provenancePassed) {
+    return `Deterministic provenance audit caught hallucinated numbers against the raw MarketSnapshot — trade halted ($0 lost) and offending desk slashed.`;
+  }
+
+  if (redTeam.corroborationResult && !redTeam.corroborationResult.corroborated) {
+    return `Red-Team paid ${redTeam.x402FeePaidHbar} HBAR via Blocky402, found zero Tier-1 wire corroboration, halted the trade ($0 lost), and slashed the fooled desk on ERC-8004.`;
+  }
+
+  if (verdict.declineReasons.length > 0) {
+    return `Declined by deterministic risk floors (${verdict.declineReasons[0]}) — $0 capital deployed.`;
+  }
+
+  return 'Declined by deterministic risk engine — $0 capital deployed and audit trace logged to HCS.';
+}
