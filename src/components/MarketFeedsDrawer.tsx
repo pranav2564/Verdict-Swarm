@@ -1,5 +1,7 @@
 'use client';
 
+import { memo, useMemo } from 'react';
+
 import type {
   MarketSnapshot,
   PerceptionTelemetry,
@@ -31,7 +33,7 @@ const ORDERED_PYTH_SYMBOLS = [
   'EUR/USD',
 ];
 
-export function MarketFeedsDrawer({
+export const MarketFeedsDrawer = memo(function MarketFeedsDrawer({
   open,
   onClose,
   snapshot,
@@ -39,16 +41,20 @@ export function MarketFeedsDrawer({
   loading,
   onRefreshPerception,
 }: MarketFeedsDrawerProps) {
-  const pythEntries = snapshot
-    ? [
-        ...ORDERED_PYTH_SYMBOLS.filter((sym) => sym in snapshot.pyth).map(
-          (sym) => snapshot.pyth[sym]
-        ),
-        ...Object.values(snapshot.pyth).filter(
-          (q) => !ORDERED_PYTH_SYMBOLS.includes(q.symbol)
-        ),
-      ]
-    : [];
+  const pythEntries = useMemo(
+    () =>
+      snapshot
+        ? [
+            ...ORDERED_PYTH_SYMBOLS.filter((sym) => sym in snapshot.pyth).map(
+              (sym) => snapshot.pyth[sym]
+            ),
+            ...Object.values(snapshot.pyth).filter(
+              (q) => !ORDERED_PYTH_SYMBOLS.includes(q.symbol)
+            ),
+          ]
+        : [],
+    [snapshot]
+  );
 
   return (
     <>
@@ -232,4 +238,4 @@ export function MarketFeedsDrawer({
       </aside>
     </>
   );
-}
+});

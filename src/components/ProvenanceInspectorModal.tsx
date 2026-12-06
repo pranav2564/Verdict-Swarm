@@ -1,5 +1,7 @@
 'use client';
 
+import { memo } from 'react';
+
 import type {
   ProvenanceInspectionResult,
   StrategistRole,
@@ -14,7 +16,7 @@ interface ProvenanceInspectorModalProps {
   onClose: () => void;
 }
 
-export function ProvenanceInspectorModal({
+export const ProvenanceInspectorModal = memo(function ProvenanceInspectorModal({
   inspection,
   onClose,
 }: ProvenanceInspectorModalProps) {
@@ -121,4 +123,4 @@ export function ProvenanceInspectorModal({
       </aside>
     </>
   );
-}
+});

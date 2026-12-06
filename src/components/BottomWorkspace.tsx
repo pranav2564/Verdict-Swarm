@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type {
   AuditApiResponse,
   EacRevertProof,
@@ -60,7 +60,7 @@ interface BottomWorkspaceProps {
   onRunEacRevert: () => void;
 }
 
-export function BottomWorkspace({
+export const BottomWorkspace = memo(function BottomWorkspace({
   activeTab,
   onSelectTab,
   hitlQueue,
@@ -80,12 +80,24 @@ export function BottomWorkspace({
 }: BottomWorkspaceProps) {
   const [expandedScheduleIds, setExpandedScheduleIds] = useState<Record<string, boolean>>({});
 
-  const pendingHitl = hitlQueue.filter((item) => item.status === 'PENDING');
-  const resolvedHitl = hitlQueue.filter((item) => item.status !== 'PENDING');
+  const { pendingHitl, resolvedHitl } = useMemo(() => {
+    const pending: PendingHitlRecordView[] = [];
+    const resolved: PendingHitlRecordView[] = [];
+    for (const item of hitlQueue) {
+      if (item.status === 'PENDING') pending.push(item);
+      else resolved.push(item);
+    }
+    return { pendingHitl: pending, resolvedHitl: resolved };
+  }, [hitlQueue]);
+
   const verdicts = auditData?.auditStream?.verdicts ?? [];
-  const verifiedEnsCount = ensDirectory
-    ? ensDirectory.agents.filter((a) => a.ensip25BidirectionalVerified).length
-    : 0;
+  const verifiedEnsCount = useMemo(
+    () =>
+      ensDirectory
+        ? ensDirectory.agents.filter((a) => a.ensip25BidirectionalVerified).length
+        : 0,
+    [ensDirectory]
+  );
   const totalEnsCount = ensDirectory?.agents.length ?? 4;
 
   const toggleInspector = (scheduleId: string) => {
@@ -853,4 +865,4 @@ export function BottomWorkspace({
       ) : null}
     </section>
   );
-}
+});
