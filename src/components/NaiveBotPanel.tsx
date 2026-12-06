@@ -36,7 +36,7 @@ export function NaiveBotPanel({
   let statusHeadline = 'UNGUARDED BASELINE READY';
   let actionStamp = 'STANDBY · NO GUARDRAILS';
   let reasoningText =
-    'Awaiting cycle trigger. Unlike Verdict Swarm, this baseline single-agent bot reads raw feeds directly with zero Red-Team falsification, zero dual-oracle checks, and zero ENSv2 spend caps.';
+    'Unguarded baseline — trades raw feeds with zero Red-Team, oracle, or cap checks.';
   let flawText = 'NO PROVENANCE CHECK · NO ORACLE GUARD · NO HAK v4 POLICY';
 
   if (showingEacHighlight && eacProof) {

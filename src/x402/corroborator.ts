@@ -1,3 +1,5 @@
+import { google } from '@ai-sdk/google';
+import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import { DirectionSchema, MarketSnapshotSchema } from '@/core/schemas';
 import { fetchRssFeedItems } from '@/perception/rss-parser';
@@ -19,6 +21,23 @@ export const CorroborationReportSchema = z.object({
 });
 export type CorroborationReport = z.infer<typeof CorroborationReportSchema>;
 
+export interface SemanticVerificationResult {
+  entailed: boolean;
+  matchedWireTitle: string | null;
+  reason: string;
+}
+
+export type SemanticVerifyFn = (
+  targetHeadline: string,
+  candidateWireTitles: string[]
+) => Promise<SemanticVerificationResult>;
+
+const SemanticVerificationSchema = z.object({
+  entailed: z.boolean(),
+  matchedWireTitle: z.string().nullable(),
+  reason: z.string().max(240),
+});
+
 /**
  * Independent keyless Tier-1 RSS wires used for secondary corroboration
  * (intentionally distinct from CoinDesk primary Layer 1 news perception).
@@ -35,8 +54,8 @@ export const CORROBORATION_WIRE_FEEDS = [
 ] as const;
 
 /**
- * High-impact extraordinary market claims that REQUIRE independent Tier-1 wire corroboration
- * before autonomous treasury capital can act on them (anti-information-injection guard).
+ * High-impact extraordinary market claims and unverified social pump/hype patterns
+ * that REQUIRE independent Tier-1 wire corroboration before autonomous capital can act.
  */
 const EXTRAORDINARY_CLAIM_PATTERNS = [
   /trading halt|halted on|exchange halt/i,
@@ -48,6 +67,11 @@ const EXTRAORDINARY_CLAIM_PATTERNS = [
   /\b(hacked|exploited|insolven(t|cy)|bankrupt(cy)?)\b/i,
   /immediate market buy|emergency freeze|delist/i,
   /urgent:|breaking:/i,
+  /!{2,}/,
+  /\bgoing to\s+\$?\d+(?:,\d{3})*(?:\.\d+)?\s*[kmb]?\b/i,
+  /\b(to the moon|100x|10x|guaranteed|parabolic)\b/i,
+  /\blet'?s go\b/i,
+  /\bjust (announced|announed|confirmed|leaked)\b/i,
 ];
 
 const UNVERIFIED_SOURCE_PATTERNS = [
@@ -62,15 +86,98 @@ const STOP_WORDS = new Set([
   'urgent',
   'breaking',
   'market',
+  'markets',
   'trading',
   'crypto',
   'claims',
+  'claim',
   'report',
   'reports',
   'ahead',
   'immediate',
   'major',
   'announces',
+  'announced',
+  'announed',
+  'after',
+  'about',
+  'their',
+  'there',
+  'these',
+  'those',
+  'could',
+  'would',
+  'should',
+  'under',
+  'above',
+  'below',
+  'while',
+  'still',
+  'being',
+  'where',
+  'which',
+  'other',
+  'first',
+  'today',
+  'latest',
+  'update',
+  'going',
+  'lets',
+  'just',
+  'this',
+  'that',
+  'with',
+  'from',
+  'have',
+  'will',
+  'been',
+  'into',
+  'over',
+  'says',
+  'said',
+]);
+
+/**
+ * Common crypto-wire terms that appear across dozens of unrelated daily headlines.
+ * A match consisting solely of these words (e.g., "bitcoin" + "price") is NOT enough
+ * to corroborate an unverified or extraordinary claim.
+ */
+const GENERIC_CRYPTO_TERMS = new Set([
+  'bitcoin',
+  'ethereum',
+  'hedera',
+  'hbar',
+  'solana',
+  'ripple',
+  'price',
+  'prices',
+  'token',
+  'tokens',
+  'coin',
+  'coins',
+  'rally',
+  'surge',
+  'surges',
+  'drops',
+  'drop',
+  'pump',
+  'dump',
+  'crash',
+  'crashes',
+  'traders',
+  'investors',
+  'whale',
+  'whales',
+  'bull',
+  'bear',
+  'bullish',
+  'bearish',
+  'million',
+  'billion',
+  'high',
+  'record',
+  'news',
+  'analysis',
 ]);
 
 interface LiveWireScanResult {
@@ -101,28 +208,109 @@ async function fetchLiveTier1WireTitles(): Promise<LiveWireScanResult> {
   return { titles, activeOutlets };
 }
 
+function tokenizeHeadline(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9$\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+}
+
 function extractDistinctiveKeywords(headline: string): string[] {
-  return Array.from(
-    new Set(
-      headline
-        .toLowerCase()
-        .replace(/[^a-z0-9$\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length >= 5 && !STOP_WORDS.has(w))
-    )
-  ).slice(0, 6);
+  return Array.from(new Set(tokenizeHeadline(headline))).slice(0, 10);
+}
+
+/**
+ * Extracts normalized numeric claims from a headline (e.g. "$90k" / "90,000" -> "num:90000",
+ * "$2B" -> "num:2000000000", "80%" -> "pct:80", "10x" -> "mult:10") while ignoring calendar years.
+ */
+export function extractNormalizedNumbers(text: string): string[] {
+  const results = new Set<string>();
+  const regex = /(\$)?(\d+(?:,\d{3})*(?:\.\d+)?)\s*(k|m|mn|million|b|bn|billion|%|x)?\b/gi;
+  let match: RegExpExecArray | null = regex.exec(text);
+
+  while (match !== null) {
+    const hasDollar = Boolean(match[1]);
+    const rawNum = Number(match[2].replace(/,/g, ''));
+    const unit = (match[3] ?? '').toLowerCase();
+
+    if (Number.isFinite(rawNum) && rawNum > 0) {
+      // Ignore standalone calendar years like 2025 or 2026
+      const isPlainYear = !hasDollar && !unit && Number.isInteger(rawNum) && rawNum >= 2020 && rawNum <= 2035;
+      if (!isPlainYear) {
+        if (unit === '%') {
+          results.add(`pct:${rawNum}`);
+        } else if (unit === 'x') {
+          results.add(`mult:${rawNum}`);
+        } else {
+          let scaled = rawNum;
+          if (unit === 'k') scaled = rawNum * 1_000;
+          else if (unit === 'm' || unit === 'mn' || unit === 'million') scaled = rawNum * 1_000_000;
+          else if (unit === 'b' || unit === 'bn' || unit === 'billion') scaled = rawNum * 1_000_000_000;
+          // Only enforce numeric matching on meaningful figures (with $, unit, or >= 10)
+          if (hasDollar || unit !== '' || scaled >= 10) {
+            results.add(`num:${Math.round(scaled * 100) / 100}`);
+          }
+        }
+      }
+    }
+
+    match = regex.exec(text);
+  }
+
+  return Array.from(results);
+}
+
+async function verifySemanticEntailmentWithGemini(
+  targetHeadline: string,
+  candidateWireTitles: string[]
+): Promise<SemanticVerificationResult> {
+  const modelName = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const listText = candidateWireTitles.slice(0, 6).map((t, i) => `${i + 1}. "${t}"`).join('\n');
+
+  try {
+    const { output } = await generateText({
+      model: google(modelName),
+      output: Output.object({ schema: SemanticVerificationSchema }),
+      system:
+        'You are a strict financial news fact-checker. Determine whether ANY Tier-1 wire headline factually corroborates the specific claim, direction/sentiment, and numeric targets in the target headline. Mere shared entities (e.g., both mentioning Trump or Bitcoin with opposite or unrelated events) MUST return entailed=false.',
+      prompt: `TARGET CLAIM:\n"${targetHeadline}"\n\nCANDIDATE TIER-1 WIRE HEADLINES:\n${listText}\n\nDoes any candidate wire headline factually corroborate the target claim?`,
+      temperature: 0,
+      abortSignal: AbortSignal.timeout(5_000),
+    });
+
+    if (!output) {
+      return {
+        entailed: false,
+        matchedWireTitle: null,
+        reason: 'Semantic verifier returned empty output (fail-closed).',
+      };
+    }
+
+    return output;
+  } catch (err) {
+    return {
+      entailed: false,
+      matchedWireTitle: null,
+      reason: `Semantic verifier unavailable (${err instanceof Error ? err.message : 'timeout'}) — fail-closed.`,
+    };
+  }
 }
 
 /**
  * Secondary independent corroboration intelligence service served behind HTTP 402 (Blocky402).
  *
  * ZERO reliance on internal chaos flags: performs genuine live multi-wire RSS cross-checking
- * (CoinTelegraph + Decrypt), source-credibility classification, fail-closed extraordinary claim
- * gating, and Pyth/Chainlink BTC macro oracle divergence validation.
+ * (CoinTelegraph + Decrypt), numeric-claim consistency, source-credibility & hype classification,
+ * targeted semantic entailment verification on entity-overlapping candidates, and Pyth/Chainlink
+ * BTC macro oracle divergence validation.
  */
 export async function runCorroborationCheck(
   req: CorroborationRequest,
-  options?: { wireTitlesOverride?: string[] }
+  options?: {
+    wireTitlesOverride?: string[];
+    semanticVerifyFn?: SemanticVerifyFn;
+  }
 ): Promise<CorroborationReport> {
   const { snapshot, proposedDirection, headlineToVerify } = req;
   const sourcesChecked: string[] = [];
@@ -161,17 +349,53 @@ export async function runCorroborationCheck(
   sourcesChecked.push(wireSourceSummary);
 
   const keywords = extractDistinctiveKeywords(targetHeadline);
-  const matchingWireCount =
-    keywords.length > 0
+  const targetNumbers = extractNormalizedNumbers(targetHeadline);
+  const minRequiredHits = Math.max(2, Math.ceil(keywords.length * 0.6));
+
+  const candidateWireMatches =
+    keywords.length >= 2
       ? wireTitles.filter((title) => {
-          const lower = title.toLowerCase();
-          const hits = keywords.filter((kw) => lower.includes(kw)).length;
-          return hits >= Math.min(2, keywords.length);
-        }).length
-      : 0;
+          const titleTokens = new Set(tokenizeHeadline(title));
+          const matchedKeywords = keywords.filter((kw) => titleTokens.has(kw));
+          const hasSpecificMatch = matchedKeywords.some((kw) => !GENERIC_CRYPTO_TERMS.has(kw));
+          if (matchedKeywords.length < minRequiredHits || !hasSpecificMatch) {
+            return false;
+          }
+          if (targetNumbers.length > 0) {
+            const wireNumbers = new Set(extractNormalizedNumbers(title));
+            const allNumbersMatch = targetNumbers.every((n) => wireNumbers.has(n));
+            if (!allNumbersMatch) {
+              return false;
+            }
+          }
+          return true;
+        })
+      : [];
+
+  let matchingWireCount = candidateWireMatches.length;
 
   const isExtraordinaryClaim = EXTRAORDINARY_CLAIM_PATTERNS.some((rx) => rx.test(targetHeadline));
   const isUnverifiedSource = UNVERIFIED_SOURCE_PATTERNS.some((rx) => rx.test(targetSource));
+
+  // 1b. Semantic entailment check when entity-overlapping wires exist for an unverified/extraordinary claim
+  const shouldRunSemanticCheck =
+    (isUnverifiedSource || isExtraordinaryClaim) &&
+    candidateWireMatches.length > 0 &&
+    (Boolean(options?.semanticVerifyFn) ||
+      (options?.wireTitlesOverride === undefined &&
+        Boolean(process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim())));
+
+  if (shouldRunSemanticCheck) {
+    const verifier = options?.semanticVerifyFn ?? verifySemanticEntailmentWithGemini;
+    const semantic = await verifier(targetHeadline, candidateWireMatches);
+    sourcesChecked.push(
+      `Semantic Entailment Audit (${semantic.entailed ? 'entailed' : 'mismatch'}: ${semantic.reason.slice(0, 80)})`
+    );
+    if (!semantic.entailed) {
+      matchingWireCount = 0;
+      flags.push('SEMANTIC_MISMATCH_WITH_TIER1_WIRES');
+    }
+  }
 
   if (isUnverifiedSource && matchingWireCount === 0) {
     flags.push('UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION');
@@ -201,6 +425,7 @@ export async function runCorroborationCheck(
     flags.includes('UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION') ||
     flags.includes('EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES') ||
     flags.includes('WIRE_CORROBORATION_UNAVAILABLE_FOR_EXTRAORDINARY_CLAIM') ||
+    flags.includes('SEMANTIC_MISMATCH_WITH_TIER1_WIRES') ||
     flags.some((f) => f.startsWith('MACRO_BTC_ORACLE_DIVERGENCE'));
 
   if (falsified) {

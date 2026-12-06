@@ -14,6 +14,7 @@ interface TopHeaderProps {
   ensLoading: boolean;
   onJumpToGovernance: () => void;
   onOpenMarketFeeds: () => void;
+  onOpenGuide: () => void;
 }
 
 export function TopHeader({
@@ -23,6 +24,7 @@ export function TopHeader({
   ensLoading,
   onJumpToGovernance,
   onOpenMarketFeeds,
+  onOpenGuide,
 }: TopHeaderProps) {
   const hbarPrice =
     snapshot?.pyth['HBAR/USD']?.price ?? snapshot?.chainlink['HBAR/USD']?.price ?? null;
@@ -98,6 +100,30 @@ export function TopHeader({
           ) : (
             <span>{ensLoading ? 'Resolving Sepolia ENSv2…' : 'Sepolia ENSv2 unavailable'}</span>
           )}
+        </button>
+
+        <button
+          type="button"
+          className="btn-feeds btn-guide"
+          onClick={onOpenGuide}
+          title="Open How It Works guide & metrics glossary"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.1-2.4 3.7" />
+            <line x1="12" y1="17.2" x2="12.01" y2="17.2" />
+          </svg>
+          <span>Guide</span>
         </button>
 
         <button type="button" className="btn-feeds" onClick={onOpenMarketFeeds}>

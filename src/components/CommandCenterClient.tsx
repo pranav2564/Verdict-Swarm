@@ -28,8 +28,13 @@ import {
   computeSessionScoreboard,
   inspectClaimProvenance,
 } from '@/lib/dashboard-helpers';
+import {
+  buildNextActionCue,
+  computeMissionProgress,
+} from '@/lib/guide-content';
 import { BottomWorkspace } from './BottomWorkspace';
 import { DecisionDeck } from './DecisionDeck';
+import { HowItWorksDrawer } from './HowItWorksDrawer';
 import { MarketFeedsDrawer } from './MarketFeedsDrawer';
 import { NaiveBotPanel } from './NaiveBotPanel';
 import { ProvenanceInspectorModal } from './ProvenanceInspectorModal';
@@ -92,6 +97,7 @@ export function CommandCenterClient() {
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('hitl');
   const [feedsDrawerOpen, setFeedsDrawerOpen] = useState(false);
+  const [guideDrawerOpen, setGuideDrawerOpen] = useState(false);
   const [provenanceInspection, setProvenanceInspection] = useState<{
     role: StrategistRole;
     result: ProvenanceInspectionResult;
@@ -187,6 +193,7 @@ export function CommandCenterClient() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setFeedsDrawerOpen(false);
+        setGuideDrawerOpen(false);
         setProvenanceInspection(null);
       }
     };
@@ -204,6 +211,23 @@ export function CommandCenterClient() {
   const scoreboard = useMemo(
     () => computeSessionScoreboard(cycleHistory),
     [cycleHistory]
+  );
+
+  const missionProgress = useMemo(
+    () => computeMissionProgress(cycleHistory, hitlQueue, eacProof),
+    [cycleHistory, hitlQueue, eacProof]
+  );
+
+  const nextActionCue = useMemo(
+    () =>
+      buildNextActionCue({
+        latestCycle,
+        activeScenario,
+        hitlQueue,
+        eacProof,
+        showingEacHighlight,
+      }),
+    [latestCycle, activeScenario, hitlQueue, eacProof, showingEacHighlight]
   );
 
   const handleRunScenario = useCallback(
@@ -604,12 +628,16 @@ export function CommandCenterClient() {
     [latestCycle, snapshot]
   );
 
-  const handleJumpToGovernance = useCallback(() => {
-    setActiveTab('security');
+  const handleJumpToTab = useCallback((tab: WorkspaceTab) => {
+    setActiveTab(tab);
     document
       .getElementById('bottom-workspace')
       ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, []);
+
+  const handleJumpToGovernance = useCallback(() => {
+    handleJumpToTab('security');
+  }, [handleJumpToTab]);
 
   return (
     <div id="top">
@@ -620,6 +648,7 @@ export function CommandCenterClient() {
         ensLoading={ensLoading}
         onJumpToGovernance={handleJumpToGovernance}
         onOpenMarketFeeds={() => setFeedsDrawerOpen(true)}
+        onOpenGuide={() => setGuideDrawerOpen(true)}
       />
 
       <main className="workspace">
@@ -633,6 +662,10 @@ export function CommandCenterClient() {
           stageDetail={stageDetail}
           autoRunEnabled={autoRunEnabled}
           autoRunCountdownSec={autoRunCountdownSec}
+          missionProgress={missionProgress}
+          nextActionCue={nextActionCue}
+          onJumpToTab={handleJumpToTab}
+          onOpenGuide={() => setGuideDrawerOpen(true)}
           onToggleAutoRun={handleToggleAutoRun}
           onRunScenario={handleRunScenario}
           onRunEacRevert={handleRunEacRevert}
@@ -687,6 +720,11 @@ export function CommandCenterClient() {
         telemetry={telemetry}
         loading={perceptionLoading}
         onRefreshPerception={() => void fetchPerception()}
+      />
+
+      <HowItWorksDrawer
+        open={guideDrawerOpen}
+        onClose={() => setGuideDrawerOpen(false)}
       />
 
       <ProvenanceInspectorModal

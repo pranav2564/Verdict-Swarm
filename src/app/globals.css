@@ -1817,6 +1817,262 @@
   transform: translateY(0);
 }
 
+/* ── ONBOARDING: HINTS, CHECKMARKS, TOOLTIPS & GUIDE DRAWER ───────── */
+.btn-guide {
+  color: var(--ink-secondary);
+}
+
+.btn-guide:hover {
+  color: var(--ink-primary);
+}
+
+.chip-check {
+  color: var(--jade);
+  font-weight: 600;
+  margin-left: 1px;
+}
+
+.src-chip-arrow {
+  color: var(--ink-faint);
+  font-size: 8.5px;
+  margin-left: 2px;
+}
+
+.src-chip:hover .src-chip-arrow {
+  color: var(--ink-primary);
+}
+
+/* Scenario Preview & Post-Run Next-Action Cue Bar */
+.hint-bar {
+  min-height: 31px;
+  flex-wrap: wrap;
+}
+
+.hint-bar strong.tone-neutral {
+  color: var(--ink-primary);
+}
+
+.hint-bar strong.tone-jade {
+  color: var(--jade);
+}
+
+.hint-bar strong.tone-brass {
+  color: var(--brass);
+}
+
+.hint-bar strong.tone-vermilion {
+  color: var(--vermilion);
+}
+
+.hint-text {
+  line-height: 1.4;
+}
+
+.hint-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hint-duration,
+.hint-elapsed {
+  color: var(--ink-faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint-cta,
+.hint-guide-link {
+  height: 22px;
+  padding: 0 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.hint-cta {
+  border-color: var(--rule-hover);
+  color: var(--ink-primary);
+}
+
+.hint-cta:hover,
+.hint-guide-link:hover {
+  background: var(--rule);
+  border-color: var(--rule-hover);
+  color: var(--ink-primary);
+}
+
+/* Inline Metric Tooltips (Accessible Hover + Keyboard Focus) */
+.label-with-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.info-tip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.info-tip-btn {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--rule-hover);
+  background: var(--bg-well);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: help;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.info-tip-btn:hover,
+.info-tip-btn:focus-visible {
+  border-color: var(--brass);
+  color: var(--ink-primary);
+  outline: none;
+}
+
+.info-tip-popover {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  width: 235px;
+  padding: 8px 10px;
+  background: #11100e;
+  border: 1px solid var(--rule-hover);
+  border-radius: 2px;
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.72);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 130ms ease, transform 130ms ease, visibility 130ms ease;
+  z-index: 35;
+}
+
+.info-tip-wrap.align-left .info-tip-popover {
+  left: 0;
+}
+
+.info-tip-wrap.align-right .info-tip-popover {
+  right: 0;
+}
+
+.info-tip-wrap:hover .info-tip-popover,
+.info-tip-wrap:focus-within .info-tip-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+/* How It Works Slide-Over Guide Drawer */
+.guide-drawer {
+  width: 440px;
+}
+
+.guide-step-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule);
+}
+
+.guide-step-row {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.guide-step-num {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--brass);
+}
+
+.guide-step-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.guide-step-meta {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+.guide-step-desc {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+  line-height: 1.38;
+}
+
+.guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.guide-item-copy {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  line-height: 1.38;
+}
+
+.guide-glossary {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule);
+}
+
+.guide-glossary-row {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guide-glossary-term {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.guide-glossary-def {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
 /* ── RESPONSIVE ────────────────────────────────────────────────────── */
 @media (max-width: 1180px) {
   .battleground {

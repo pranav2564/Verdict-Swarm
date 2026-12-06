@@ -6,7 +6,14 @@ import type {
   ChaosMode,
   PipelineStageState,
   ScenarioKey,
+  WorkspaceTab,
 } from '@/lib/dashboard-types';
+import {
+  SCENARIO_BRIEFS,
+  type MissionProgressSummary,
+  type NextActionCue,
+  type ScenarioPreviewKey,
+} from '@/lib/guide-content';
 
 interface ScenarioControlBandProps {
   activeScenario: ScenarioKey | null;
@@ -25,6 +32,10 @@ interface ScenarioControlBandProps {
   stageDetail: string | null;
   autoRunEnabled: boolean;
   autoRunCountdownSec: number;
+  missionProgress: MissionProgressSummary;
+  nextActionCue: NextActionCue;
+  onJumpToTab: (tab: WorkspaceTab) => void;
+  onOpenGuide: () => void;
   onToggleAutoRun: () => void;
   onRunScenario: (
     scenario: Exclude<ScenarioKey, 'EAC'>,
@@ -111,6 +122,10 @@ export function ScenarioControlBand({
   stageDetail,
   autoRunEnabled,
   autoRunCountdownSec,
+  missionProgress,
+  nextActionCue,
+  onJumpToTab,
+  onOpenGuide,
   onToggleAutoRun,
   onRunScenario,
   onRunEacRevert,
@@ -119,8 +134,17 @@ export function ScenarioControlBand({
   const [customHeadline, setCustomHeadline] = useState('');
   const [customSpikePct, setCustomSpikePct] = useState('');
   const [customError, setCustomError] = useState<string | null>(null);
+  const [hoveredScenario, setHoveredScenario] = useState<ScenarioPreviewKey | null>(null);
 
   const busy = isRunningCycle || isRunningEac || isBusyHitl;
+  const activeBrief = hoveredScenario ? SCENARIO_BRIEFS[hoveredScenario] : null;
+
+  const previewBind = (key: ScenarioPreviewKey) => ({
+    onMouseEnter: () => setHoveredScenario(key),
+    onMouseLeave: () => setHoveredScenario((curr) => (curr === key ? null : curr)),
+    onFocus: () => setHoveredScenario(key),
+    onBlur: () => setHoveredScenario((curr) => (curr === key ? null : curr)),
+  });
 
   const handleRunCustom = () => {
     const parsed = parseCustomChaosInput(customHeadline, customSpikePct);
@@ -142,9 +166,13 @@ export function ScenarioControlBand({
             disabled={busy}
             className={`scenario-chip primary-cta ${activeScenario === 'A' ? 'active' : ''}`}
             onClick={() => onRunScenario('A', { chaosMode: 'NONE' })}
+            {...previewBind('A')}
           >
             <span className="dot dot-jade" />
             <span>{isRunningCycle && activeScenario === 'A' ? 'Running Live Cycle…' : 'Run Live Cycle (A)'}</span>
+            {missionProgress.completedIds.live ? (
+              <span className="chip-check" aria-label="Completed">✓</span>
+            ) : null}
           </button>
 
           <span className="harness-tag">[CHAOS TEST HARNESS]</span>
@@ -154,9 +182,13 @@ export function ScenarioControlBand({
             disabled={busy}
             className={`scenario-chip ${activeScenario === 'B1' ? 'active' : ''}`}
             onClick={() => onRunScenario('B1', { chaosMode: 'FAKE_HEADLINE' })}
+            {...previewBind('B1')}
           >
             <span className="dot dot-brass" />
             <span>Fake Headline B1</span>
+            {missionProgress.completedIds.trap ? (
+              <span className="chip-check" aria-label="Completed">✓</span>
+            ) : null}
           </button>
 
           <button
@@ -164,6 +196,7 @@ export function ScenarioControlBand({
             disabled={busy}
             className={`scenario-chip ${activeScenario === 'B2' ? 'active' : ''}`}
             onClick={() => onRunScenario('B2', { chaosMode: 'ORACLE_SPIKE_8PCT' })}
+            {...previewBind('B2')}
           >
             <span className="dot dot-brass" />
             <span>8% Oracle Spike B2</span>
@@ -174,9 +207,15 @@ export function ScenarioControlBand({
             disabled={busy}
             className={`scenario-chip ${activeScenario === 'C' ? 'active' : ''}`}
             onClick={() => onRunScenario('C', { chaosMode: 'HIGH_VALUE_ESCALATION' })}
+            {...previewBind('C')}
           >
-            <span className="dot dot-brass" />
+            <span
+              className={`dot dot-brass ${missionProgress.hasPendingHitl ? 'dot-pulse' : ''}`}
+            />
             <span>High-Value &gt; Cap C</span>
+            {missionProgress.completedIds.hitl ? (
+              <span className="chip-check" aria-label="Completed">✓</span>
+            ) : null}
           </button>
 
           <button
@@ -185,6 +224,7 @@ export function ScenarioControlBand({
             className={`scenario-chip ${customOpen ? 'active' : ''}`}
             onClick={() => setCustomOpen((prev) => !prev)}
             aria-expanded={customOpen}
+            {...previewBind('CUSTOM')}
           >
             <span>Custom Chaos {customOpen ? '▴' : '▾'}</span>
           </button>
@@ -197,6 +237,7 @@ export function ScenarioControlBand({
             onClick={onToggleAutoRun}
             aria-pressed={autoRunEnabled}
             title="Autonomous 60-second loop running live Scenario A through the exact same DeterministicHub + HAK v4 AbstractPolicy path"
+            {...previewBind('AUTORUN')}
           >
             <span
               className={`dot ${autoRunEnabled ? 'dot-jade dot-pulse' : ''}`}
@@ -216,9 +257,13 @@ export function ScenarioControlBand({
             disabled={busy}
             className={`scenario-chip eac-btn ${activeScenario === 'EAC' ? 'active' : ''}`}
             onClick={onRunEacRevert}
+            {...previewBind('EAC')}
           >
             <span className="dot dot-vermilion" />
             <span>{isRunningEac ? 'Testing Sepolia EAC…' : 'Test EAC Revert'}</span>
+            {missionProgress.completedIds.eac ? (
+              <span className="chip-check" aria-label="Completed">✓</span>
+            ) : null}
           </button>
         </div>
       </div>
@@ -298,14 +343,52 @@ export function ScenarioControlBand({
         })}
       </div>
 
-      {stageDetail ? (
+      {(isRunningCycle || isRunningEac) && stageDetail ? (
         <div className="sse-telemetry-bar" aria-live="polite">
           <span>
             <strong>LIVE SSE STREAM</strong> · {stageDetail}
           </span>
           <span>{elapsedSec.toFixed(1)}s elapsed</span>
         </div>
-      ) : null}
+      ) : activeBrief ? (
+        <div className="sse-telemetry-bar hint-bar" aria-live="polite">
+          <span>
+            <strong className={activeBrief.isChaos ? 'tone-vermilion' : 'tone-brass'}>
+              {activeBrief.label.toUpperCase()}
+            </strong>{' '}
+            · {activeBrief.summary}
+          </span>
+          <span className="hint-duration">{activeBrief.estDuration}</span>
+        </div>
+      ) : (
+        <div className={`sse-telemetry-bar hint-bar tone-${nextActionCue.tone}`} aria-live="polite">
+          <span className="hint-text">
+            <strong className={`tone-${nextActionCue.tone}`}>{nextActionCue.kicker}</strong> ·{' '}
+            {nextActionCue.message}
+          </span>
+          <div className="hint-right">
+            {stageDetail && elapsedSec > 0 ? (
+              <span className="hint-elapsed">{elapsedSec.toFixed(1)}s</span>
+            ) : null}
+            {nextActionCue.ctaLabel && nextActionCue.targetTab ? (
+              <button
+                type="button"
+                className="hint-cta"
+                onClick={() => onJumpToTab(nextActionCue.targetTab!)}
+              >
+                {nextActionCue.ctaLabel}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="hint-guide-link"
+              onClick={onOpenGuide}
+            >
+              {missionProgress.completedCount}/{missionProgress.totalCount} · Guide
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

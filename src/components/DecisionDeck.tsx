@@ -18,6 +18,32 @@ import {
   inspectClaimProvenance,
   truncateHash,
 } from '@/lib/dashboard-helpers';
+import { METRIC_TOOLTIPS } from '@/lib/guide-content';
+
+function InfoTip({
+  label,
+  text,
+  align = 'left',
+}: {
+  label: string;
+  text: string;
+  align?: 'left' | 'right';
+}) {
+  return (
+    <span className={`info-tip-wrap align-${align}`}>
+      <button
+        type="button"
+        className="info-tip-btn"
+        aria-label={`Explain ${label}`}
+      >
+        ?
+      </button>
+      <span className="info-tip-popover" role="tooltip">
+        {text}
+      </span>
+    </span>
+  );
+}
 
 interface DecisionDeckProps {
   cycle: CycleExecutionResultView | null;
@@ -134,6 +160,7 @@ export function DecisionDeck({
                     : `/ ${formatUsd(liveCapUsd, { decimals: 0 })} Cap`
                   : '/ Resolving Sepolia Cap…'}
               </span>
+              <InfoTip label="S* deterministic position size" text={METRIC_TOOLTIPS.sStar} align="left" />
             </div>
           </div>
         </div>
@@ -352,6 +379,7 @@ export function DecisionDeck({
                           className={`dot ${check.verified ? 'dot-jade' : 'dot-vermilion'}`}
                         />
                         <span>{compactLabel}</span>
+                        <span className="src-chip-arrow" aria-hidden="true">↗</span>
                       </button>
                     );
                   })
@@ -371,7 +399,10 @@ export function DecisionDeck({
         {/* (a) Red-Team & EVOI Shield */}
         <div className="sub-panel">
           <div className="sub-panel-title">
-            <span>Red-Team &amp; EVOI Shield</span>
+            <span className="label-with-tip">
+              Red-Team &amp; EVOI Shield
+              <InfoTip label="EVOI economic data gate" text={METRIC_TOOLTIPS.evoi} align="left" />
+            </span>
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -486,7 +517,14 @@ export function DecisionDeck({
 
             <div className="math-row">
               <div className="math-meta">
-                <span>D_JS (DISAGREEMENT)</span>
+                <span className="label-with-tip">
+                  D_JS (DISAGREEMENT)
+                  <InfoTip
+                    label="Jensen-Shannon disagreement"
+                    text={METRIC_TOOLTIPS.jsd}
+                    align="right"
+                  />
+                </span>
                 <span>{verdict ? verdict.jsDivergence.toFixed(3) : '—'}</span>
               </div>
               <div className="math-track">
@@ -501,7 +539,14 @@ export function DecisionDeck({
 
             <div className="math-row">
               <div className="math-meta">
-                <span>r_red (PENALTY)</span>
+                <span className="label-with-tip">
+                  r_red (PENALTY)
+                  <InfoTip
+                    label="Red-Team risk penalty"
+                    text={METRIC_TOOLTIPS.redTeamPenalty}
+                    align="left"
+                  />
+                </span>
                 <span>{verdict ? verdict.redTeamPenalty.toFixed(2) : '—'}</span>
               </div>
               <div className="math-track">

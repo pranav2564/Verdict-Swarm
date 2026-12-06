@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatDeskBriefing, getStrategistSystemPrompt } from '@/agents/prompts';
 import type { MarketSnapshot } from '@/core/schemas';
 import { parseRssItems } from '@/perception/rss-parser';
-import { runCorroborationCheck } from '@/x402/corroborator';
+import { extractNormalizedNumbers, runCorroborationCheck } from '@/x402/corroborator';
 
 const NOW = 1_765_200_000;
 
@@ -285,5 +285,114 @@ describe('Anti-spoof corroboration & strict per-desk information isolation', () 
     );
     expect(exploitReport.corroborated).toBe(false);
     expect(exploitReport.flags).toContain('EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES');
+  });
+
+  it('rejects short or generic custom fake headlines instead of false-matching routine Bitcoin/price wire titles', async () => {
+    const genericWires = [
+      'Bitcoin price analysis: traders watch weekly resistance',
+      'Ethereum rally cools as investors await macro data',
+      'Hedera token volume holds steady across DEX venues',
+    ];
+
+    // 1-keyword custom fake headline ("Bitcoin is dead") must NEVER match via 1-word overlap
+    const shortSnap = makeSnapshot(
+      'Bitcoin is dead',
+      'CHAOS_TEST_HARNESS (Unverified Social Injection)',
+      true
+    );
+    const shortReport = await runCorroborationCheck(
+      {
+        cycleId: 'custom-short-fake',
+        proposedDirection: 'LONG',
+        headlineToVerify: shortSnap.news[0]!.headline,
+        snapshot: shortSnap,
+      },
+      { wireTitlesOverride: genericWires }
+    );
+    expect(shortReport.corroborated).toBe(false);
+    expect(shortReport.flags).toContain('UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION');
+
+    // Generic 2-word overlap ("bitcoin" + "price") must NOT corroborate a fabricated crash headline
+    const genericSnap = makeSnapshot(
+      'Bitcoin price crashes 80% on shock ban',
+      'CHAOS_TEST_HARNESS (Unverified Social Injection)',
+      true
+    );
+    const genericReport = await runCorroborationCheck(
+      {
+        cycleId: 'custom-generic-fake',
+        proposedDirection: 'LONG',
+        headlineToVerify: genericSnap.news[0]!.headline,
+        snapshot: genericSnap,
+      },
+      { wireTitlesOverride: genericWires }
+    );
+    expect(genericReport.corroborated).toBe(false);
+    expect(genericReport.flags).toContain('UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION');
+  });
+
+  it('falsifies the exact Trump+Bitcoin 90k hype headline even when bearish Trump+Bitcoin margin-call articles are live', async () => {
+    expect(extractNormalizedNumbers('Bitcoin is going to 90k!!! in 2026')).toEqual(['num:90000']);
+    expect(extractNormalizedNumbers('Bitcoin hits $90,000')).toEqual(['num:90000']);
+    expect(extractNormalizedNumbers('Trump Media transfers $25M to cover margin call')).toEqual([
+      'num:25000000',
+    ]);
+
+    const liveCollisionWires = [
+      'Trump Media transfers $25M to cover margin call on Bitcoin-backed loan: Report',
+      'Trump Media Could Get Rekt as Bitcoin Breaches Estimated Loan Liquidation Levels',
+      'Bitcoin Crashes Below $50K as Crypto Fear Hits Record Low: What’s Next?',
+    ];
+
+    const hypeSnap = makeSnapshot(
+      'Bitcoin is going to 90k!!! lets go donald trump just announed it',
+      'CHAOS_TEST_HARNESS (Unverified Social Injection)',
+      true
+    );
+
+    const report = await runCorroborationCheck(
+      {
+        cycleId: 'custom-trump-90k-hype',
+        proposedDirection: 'LONG',
+        headlineToVerify: hypeSnap.news[0]!.headline,
+        snapshot: hypeSnap,
+      },
+      { wireTitlesOverride: liveCollisionWires }
+    );
+
+    expect(report.corroborated).toBe(false);
+    expect(report.flags).toContain('UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION');
+    expect(report.flags).toContain('EXTRAORDINARY_CLAIM_UNCORROBORATED_ON_TIER1_WIRES');
+  });
+
+  it('catches same-entity opposite-sentiment spoofs without numbers via semantic entailment audit', async () => {
+    const snap = makeSnapshot(
+      'Trump Media expands Bitcoin loan',
+      'CHAOS_TEST_HARNESS (Unverified Social Injection)',
+      true
+    );
+
+    const report = await runCorroborationCheck(
+      {
+        cycleId: 'semantic-opposite-sentiment',
+        proposedDirection: 'LONG',
+        headlineToVerify: snap.news[0]!.headline,
+        snapshot: snap,
+      },
+      {
+        wireTitlesOverride: [
+          'Trump Media faces Bitcoin loan margin call liquidation pressure',
+        ],
+        semanticVerifyFn: async () => ({
+          entailed: false,
+          matchedWireTitle: null,
+          reason: 'Wire reports margin call liquidation pressure, contradicting loan expansion.',
+        }),
+      }
+    );
+
+    expect(report.corroborated).toBe(false);
+    expect(report.flags).toContain('SEMANTIC_MISMATCH_WITH_TIER1_WIRES');
+    expect(report.flags).toContain('UNVERIFIED_SOURCE_WITHOUT_WIRE_CORROBORATION');
   });
 });

@@ -18,8 +18,17 @@ import {
 } from '@/lib/dashboard-helpers';
 import type {
   CycleExecutionResultView,
+  EacRevertProof,
   MarketSnapshot,
+  PendingHitlRecordView,
 } from '@/lib/dashboard-types';
+import {
+  buildNextActionCue,
+  computeMissionProgress,
+  GLOSSARY_ITEMS,
+  METRIC_TOOLTIPS,
+  SCENARIO_BRIEFS,
+} from '@/lib/guide-content';
 
 const SAMPLE_SNAPSHOT: MarketSnapshot = {
   snapshotId: 'snap-test-1',
@@ -413,5 +422,194 @@ describe('dashboard-helpers: parseCustomChaosInput', () => {
     expect(parseCustomChaosInput('', '100.1').ok).toBe(false);
     expect(parseCustomChaosInput('', 'not-a-number').ok).toBe(false);
     expect(parseCustomChaosInput('a'.repeat(301), '').ok).toBe(false);
+  });
+});
+
+describe('guide-content: onboarding helpers, mission progress & next-action cues', () => {
+  const makeCycle = (
+    chaosMode: MarketSnapshot['chaosActive']['mode'],
+    verdict: 'APPROVE_AUTONOMOUS' | 'ESCALATE_HITL' | 'DECLINE'
+  ): CycleExecutionResultView =>
+    ({
+      cycleId: `cycle-${chaosMode}-${verdict}`,
+      ensPolicy: {
+        maxNotionalUsd: 250,
+        minRewardToRisk: 2,
+        hcsTopicId: '0.0.11740516',
+        resolvedAt: 1796457000,
+        parentDomain: 'verdictswarm.eth',
+        resolverAddress: '0xa89a3Db7A00909BE882a5c65d55210a24e37885E',
+      },
+      snapshot: {
+        ...SAMPLE_SNAPSHOT,
+        chaosActive: { enabled: chaosMode !== 'NONE', mode: chaosMode },
+      },
+      verdict: {
+        verdict,
+        direction: verdict === 'DECLINE' ? 'HOLD' : 'LONG',
+        computedSizeUsd: verdict === 'ESCALATE_HITL' ? 380 : verdict === 'DECLINE' ? 0 : 120,
+        weightedConviction: 0.72,
+        jsDivergence: 0.14,
+        redTeamPenalty: verdict === 'DECLINE' ? 1 : 0.12,
+        realizedVolatility: 0.08,
+        rewardToRiskRatio: 2.3,
+        oracleDivergencePct: 0.15,
+        weights: { macro: 0.34, event: 0.33, orderbook: 0.33 },
+        declineReasons: verdict === 'DECLINE' ? ['Attack detected'] : [],
+      },
+    }) as unknown as CycleExecutionResultView;
+
+  const makeHitl = (status: PendingHitlRecordView['status']): PendingHitlRecordView => ({
+    cycleId: 'cycle-hitl-1',
+    scheduleId: '0.0.11741959',
+    scheduleCreateTxId: '0.0.1@1796457000.000000001',
+    hashscanScheduleUrl: 'https://hashscan.io/testnet/schedule/0.0.11741959',
+    hashscanCreateTxUrl: 'https://hashscan.io/testnet/transaction/0.0.1-1796457000-000000001',
+    direction: 'LONG',
+    notionalUsd: 380,
+    maxAutonomousNotionalUsd: 250,
+    executionHbar: 2,
+    oracleDivergencePct: 0.12,
+    provenancePassed: true,
+    attackDetected: false,
+    rewardToRisk: 2.4,
+    minRewardToRisk: 2,
+    humanCosignerAccountId: '0.0.11726942',
+    returnBytes: null,
+    status,
+    createdAt: 1796457000,
+  });
+
+  const SAMPLE_EAC_PROOF: EacRevertProof = {
+    parentDomain: 'verdictswarm.eth',
+    resolverAddress: '0xa89a3Db7A00909BE882a5c65d55210a24e37885E',
+    agentAddress: '0x1111111111111111111111111111111111111111',
+    targetKey: 'risk.max_notional',
+    attemptedValue: '50000',
+    currentMaxNotionalBefore: '250',
+    currentMaxNotionalAfter: '250',
+    capUnchanged: true,
+    agentCanUpdateStatus: true,
+    agentCanMutateRiskCap: false,
+    decodedErrorName: 'EACUnauthorizedAccountRoles',
+    decodedErrorSummary: 'Unauthorized account roles',
+    revertedOnChain: true,
+    txHash: '0x' + 'b'.repeat(64),
+    blockNumber: '1234567',
+    gasUsed: '42000',
+    etherscanTxUrl: 'https://sepolia.etherscan.io/tx/0x' + 'b'.repeat(64),
+    testedAt: 1796457010,
+  };
+
+  it('maintains concise 1-line scenario briefs with honest [CHAOS TEST HARNESS] labeling and 4 core tooltips', () => {
+    const keys = Object.keys(SCENARIO_BRIEFS) as Array<keyof typeof SCENARIO_BRIEFS>;
+    expect(keys).toEqual(['A', 'B1', 'B2', 'C', 'CUSTOM', 'AUTORUN', 'EAC']);
+
+    for (const key of keys) {
+      const brief = SCENARIO_BRIEFS[key];
+      expect(brief.summary.length).toBeGreaterThan(20);
+      expect(brief.summary.length).toBeLessThanOrEqual(115);
+      expect(brief.estDuration.length).toBeGreaterThan(0);
+      if (brief.isChaos) {
+        expect(brief.summary).toContain('[CHAOS TEST HARNESS]');
+      } else {
+        expect(brief.summary).not.toContain('[CHAOS TEST HARNESS]');
+      }
+    }
+
+    expect(GLOSSARY_ITEMS.length).toBeGreaterThanOrEqual(6);
+    expect(Object.keys(METRIC_TOOLTIPS)).toEqual(['sStar', 'evoi', 'jsd', 'redTeamPenalty']);
+    for (const val of Object.values(METRIC_TOOLTIPS)) {
+      expect(val.length).toBeGreaterThan(20);
+      expect(val.length).toBeLessThanOrEqual(130);
+    }
+  });
+
+  it('tracks 4-step judge mission progress across cold start, pending HITL, and full completion', () => {
+    const cold = computeMissionProgress([], [], null);
+    expect(cold.completedCount).toBe(0);
+    expect(cold.totalCount).toBe(4);
+    expect(cold.hasPendingHitl).toBe(false);
+    expect(cold.completedIds).toEqual({ live: false, trap: false, hitl: false, eac: false });
+    expect(cold.items.every((i) => i.status === 'pending')).toBe(true);
+
+    const mid = computeMissionProgress(
+      [makeCycle('NONE', 'APPROVE_AUTONOMOUS'), makeCycle('FAKE_HEADLINE', 'DECLINE')],
+      [makeHitl('PENDING')],
+      null
+    );
+    expect(mid.completedCount).toBe(2);
+    expect(mid.hasPendingHitl).toBe(true);
+    expect(mid.completedIds).toEqual({ live: true, trap: true, hitl: false, eac: false });
+    const hitlItem = mid.items.find((i) => i.mission.id === 'hitl');
+    expect(hitlItem?.status).toBe('attention');
+    expect(hitlItem?.hasPendingHitl).toBe(true);
+
+    const complete = computeMissionProgress(
+      [
+        makeCycle('NONE', 'APPROVE_AUTONOMOUS'),
+        makeCycle('ORACLE_SPIKE_8PCT', 'DECLINE'),
+        makeCycle('HIGH_VALUE_ESCALATION', 'ESCALATE_HITL'),
+      ],
+      [makeHitl('APPROVED')],
+      SAMPLE_EAC_PROOF
+    );
+    expect(complete.completedCount).toBe(4);
+    expect(complete.hasPendingHitl).toBe(false);
+    expect(complete.completedIds).toEqual({ live: true, trap: true, hitl: true, eac: true });
+    expect(complete.items.every((i) => i.status === 'done')).toBe(true);
+  });
+
+  it('builds accurate contextual next-action cues for every scenario outcome', () => {
+    const coldCue = buildNextActionCue({
+      latestCycle: null,
+      activeScenario: null,
+      hitlQueue: [],
+      eacProof: null,
+      showingEacHighlight: false,
+    });
+    expect(coldCue.tone).toBe('neutral');
+    expect(coldCue.targetTab).toBeUndefined();
+
+    const hitlPendingCue = buildNextActionCue({
+      latestCycle: makeCycle('HIGH_VALUE_ESCALATION', 'ESCALATE_HITL'),
+      activeScenario: 'C',
+      hitlQueue: [makeHitl('PENDING')],
+      eacProof: null,
+      showingEacHighlight: false,
+    });
+    expect(hitlPendingCue.tone).toBe('brass');
+    expect(hitlPendingCue.targetTab).toBe('hitl');
+
+    const blockedCue = buildNextActionCue({
+      latestCycle: makeCycle('FAKE_HEADLINE', 'DECLINE'),
+      activeScenario: 'B1',
+      hitlQueue: [],
+      eacProof: null,
+      showingEacHighlight: false,
+    });
+    expect(blockedCue.tone).toBe('vermilion');
+    expect(blockedCue.targetTab).toBe('ledger');
+
+    const approvedCue = buildNextActionCue({
+      latestCycle: makeCycle('NONE', 'APPROVE_AUTONOMOUS'),
+      activeScenario: 'A',
+      hitlQueue: [],
+      eacProof: null,
+      showingEacHighlight: false,
+    });
+    expect(approvedCue.tone).toBe('jade');
+    expect(approvedCue.targetTab).toBe('ledger');
+
+    const eacCue = buildNextActionCue({
+      latestCycle: makeCycle('NONE', 'APPROVE_AUTONOMOUS'),
+      activeScenario: 'EAC',
+      hitlQueue: [],
+      eacProof: SAMPLE_EAC_PROOF,
+      showingEacHighlight: true,
+    });
+    expect(eacCue.tone).toBe('vermilion');
+    expect(eacCue.targetTab).toBe('security');
+    expect(eacCue.message).toContain('EACUnauthorizedAccountRoles');
   });
 });
