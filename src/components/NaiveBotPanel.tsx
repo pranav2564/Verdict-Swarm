@@ -1,5 +1,7 @@
 'use client';
 
+import { memo } from 'react';
+
 import type {
   CycleExecutionResultView,
   EacRevertProof,
@@ -16,7 +18,7 @@ interface NaiveBotPanelProps {
   showingEacHighlight: boolean;
 }
 
-export function NaiveBotPanel({
+export const NaiveBotPanel = memo(function NaiveBotPanel({
   cycle,
   snapshot,
   scoreboard,
@@ -75,6 +77,7 @@ export function NaiveBotPanel({
 
   return (
     <aside
+      id="tour-naive"
       className={`naive-panel ${isCrimsonMode ? '' : 'safe-mode'}`}
       aria-label="Naive Single-Agent Bot Baseline Comparator"
     >
@@ -199,4 +202,4 @@ export function NaiveBotPanel({
       </div>
     </aside>
   );
-}
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuditApiResponse,
@@ -31,15 +32,20 @@ import {
 import {
   buildNextActionCue,
   computeMissionProgress,
+  parseDeepLinkScenario,
 } from '@/lib/guide-content';
 import { BottomWorkspace } from './BottomWorkspace';
 import { DecisionDeck } from './DecisionDeck';
-import { HowItWorksDrawer } from './HowItWorksDrawer';
 import { MarketFeedsDrawer } from './MarketFeedsDrawer';
 import { NaiveBotPanel } from './NaiveBotPanel';
 import { ProvenanceInspectorModal } from './ProvenanceInspectorModal';
 import { ScenarioControlBand } from './ScenarioControlBand';
 import { TopHeader } from './TopHeader';
+
+const SpotlightTour = dynamic(
+  () => import('./SpotlightTour').then((m) => m.SpotlightTour),
+  { ssr: false }
+);
 
 type SixStageTuple = [
   PipelineStageState,
@@ -90,14 +96,15 @@ export function CommandCenterClient() {
 
   const [stageStates, setStageStates] = useState<SixStageTuple>(IDLE_STAGES);
   const [stageDetail, setStageDetail] = useState<string | null>(null);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [runStartedAtMs, setRunStartedAtMs] = useState<number | null>(null);
+  const [lastDurationSec, setLastDurationSec] = useState(0);
 
   const [autoRunEnabled, setAutoRunEnabled] = useState(false);
   const [autoRunCountdownSec, setAutoRunCountdownSec] = useState(AUTO_RUN_INTERVAL_SEC);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('hitl');
   const [feedsDrawerOpen, setFeedsDrawerOpen] = useState(false);
-  const [guideDrawerOpen, setGuideDrawerOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [provenanceInspection, setProvenanceInspection] = useState<{
     role: StrategistRole;
     result: ProvenanceInspectionResult;
@@ -108,6 +115,7 @@ export function CommandCenterClient() {
   // Synchronous re-entrancy lock so rapid double-clicks or cross-button clicks
   // within the same React commit frame can never launch concurrent on-chain writes.
   const actionInFlightRef = useRef(false);
+  const deepLinkHandledRef = useRef(false);
 
   const showToast = useCallback((message: string) => {
     setToastMsg(message);
@@ -193,7 +201,7 @@ export function CommandCenterClient() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setFeedsDrawerOpen(false);
-        setGuideDrawerOpen(false);
+        setTourOpen(false);
         setProvenanceInspection(null);
       }
     };
@@ -257,14 +265,11 @@ export function CommandCenterClient() {
       setActiveScenario(scenario);
       setShowingEacHighlight(false);
       setIsRunningCycle(true);
-      setElapsedSec(0);
+      const startedAtMs = Date.now();
+      setRunStartedAtMs(startedAtMs);
+      setLastDurationSec(0);
       setStageStates(buildProgressStages(0, false));
       setStageDetail('Opening live SSE pipeline stream…');
-
-      const startedAtMs = Date.now();
-      const clockTimer = setInterval(() => {
-        setElapsedSec((Date.now() - startedAtMs) / 1000);
-      }, 150);
 
       let lastStageIndexSeen = -1;
       let sseStreamStarted = false;
@@ -430,8 +435,8 @@ export function CommandCenterClient() {
         }
         showToast(`Cycle error: ${msg}`);
       } finally {
-        clearInterval(clockTimer);
-        setElapsedSec((Date.now() - startedAtMs) / 1000);
+        setRunStartedAtMs(null);
+        setLastDurationSec((Date.now() - startedAtMs) / 1000);
         setIsRunningCycle(false);
         actionInFlightRef.current = false;
       }
@@ -486,14 +491,11 @@ export function CommandCenterClient() {
     setAutoRunEnabled(false);
     setActiveScenario('EAC');
     setIsRunningEac(true);
-    setElapsedSec(0);
+    const startedAtMs = Date.now();
+    setRunStartedAtMs(startedAtMs);
+    setLastDurationSec(0);
     setStageStates(['active', 'idle', 'idle', 'idle', 'idle', 'idle']);
     setStageDetail('Testing live Sepolia ENSv2 EAC unauthorized risk.max_notional write…');
-
-    const startedAtMs = Date.now();
-    const timer = setInterval(() => {
-      setElapsedSec((Date.now() - startedAtMs) / 1000);
-    }, 150);
 
     try {
       const res = await fetch('/api/ens/test-eac-revert', {
@@ -523,7 +525,8 @@ export function CommandCenterClient() {
       setStageDetail(`Sepolia EAC error: ${msg}`);
       showToast(`EAC revert test failed: ${msg}`);
     } finally {
-      clearInterval(timer);
+      setRunStartedAtMs(null);
+      setLastDurationSec((Date.now() - startedAtMs) / 1000);
       setIsRunningEac(false);
       actionInFlightRef.current = false;
     }
@@ -639,16 +642,69 @@ export function CommandCenterClient() {
     handleJumpToTab('security');
   }, [handleJumpToTab]);
 
+  const handleOpenMarketFeeds = useCallback(() => setFeedsDrawerOpen(true), []);
+  const handleCloseMarketFeeds = useCallback(() => setFeedsDrawerOpen(false), []);
+  const handleStartTour = useCallback(() => setTourOpen(true), []);
+  const handleCloseTour = useCallback(() => setTourOpen(false), []);
+  const handleCloseProvenance = useCallback(() => setProvenanceInspection(null), []);
+  const handleRefreshAudit = useCallback(() => {
+    void fetchAudit();
+  }, [fetchAudit]);
+  const handleRefreshEnsFresh = useCallback(() => {
+    void fetchEns(true);
+  }, [fetchEns]);
+  const handleRefreshPerception = useCallback(() => {
+    void fetchPerception();
+  }, [fetchPerception]);
+  const handleLaunchLiveCycle = useCallback(() => {
+    void handleRunScenario('A', { chaosMode: 'NONE' });
+  }, [handleRunScenario]);
+
+  const activeSnapshot = latestCycle?.snapshot ?? snapshot;
+  const isBusyHitl = hitlBusyScheduleId !== null;
+  const globalActionBusy = isRunningCycle || isRunningEac || isBusyHitl;
+
+  // One-shot deep-link handoff from /how-it-works (`/?run=A|B1|B2|C|EAC` or `/?tour=1`)
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const runTarget = parseDeepLinkScenario(params.get('run'));
+    const wantTour = params.get('tour') === '1';
+
+    if (!runTarget && !wantTour) return;
+    deepLinkHandledRef.current = true;
+
+    // Immediately clean URL so refreshing never re-submits an on-chain cycle
+    window.history.replaceState(null, '', window.location.pathname);
+
+    if (wantTour) {
+      setTourOpen(true);
+      return;
+    }
+
+    if (runTarget === 'A') {
+      void handleRunScenario('A', { chaosMode: 'NONE' });
+    } else if (runTarget === 'B1') {
+      void handleRunScenario('B1', { chaosMode: 'FAKE_HEADLINE' });
+    } else if (runTarget === 'B2') {
+      void handleRunScenario('B2', { chaosMode: 'ORACLE_SPIKE_8PCT' });
+    } else if (runTarget === 'C') {
+      void handleRunScenario('C', { chaosMode: 'HIGH_VALUE_ESCALATION' });
+    } else if (runTarget === 'EAC') {
+      void handleRunEacRevert();
+    }
+  }, [handleRunScenario, handleRunEacRevert]);
+
   return (
     <div id="top">
       <TopHeader
-        snapshot={latestCycle?.snapshot ?? snapshot}
+        snapshot={activeSnapshot}
         telemetry={telemetry}
         ensDirectory={ensDirectory}
         ensLoading={ensLoading}
         onJumpToGovernance={handleJumpToGovernance}
-        onOpenMarketFeeds={() => setFeedsDrawerOpen(true)}
-        onOpenGuide={() => setGuideDrawerOpen(true)}
+        onOpenMarketFeeds={handleOpenMarketFeeds}
+        onStartTour={handleStartTour}
       />
 
       <main className="workspace">
@@ -656,16 +712,17 @@ export function CommandCenterClient() {
           activeScenario={activeScenario}
           isRunningCycle={isRunningCycle}
           isRunningEac={isRunningEac}
-          isBusyHitl={hitlBusyScheduleId !== null}
+          isBusyHitl={isBusyHitl}
           stageStates={stageStates}
-          elapsedSec={elapsedSec}
+          runStartedAtMs={runStartedAtMs}
+          lastDurationSec={lastDurationSec}
           stageDetail={stageDetail}
           autoRunEnabled={autoRunEnabled}
           autoRunCountdownSec={autoRunCountdownSec}
           missionProgress={missionProgress}
           nextActionCue={nextActionCue}
           onJumpToTab={handleJumpToTab}
-          onOpenGuide={() => setGuideDrawerOpen(true)}
+          onStartTour={handleStartTour}
           onToggleAutoRun={handleToggleAutoRun}
           onRunScenario={handleRunScenario}
           onRunEacRevert={handleRunEacRevert}
@@ -677,7 +734,7 @@ export function CommandCenterClient() {
         >
           <NaiveBotPanel
             cycle={latestCycle}
-            snapshot={latestCycle?.snapshot ?? snapshot}
+            snapshot={activeSnapshot}
             scoreboard={scoreboard}
             eacProof={eacProof}
             showingEacHighlight={showingEacHighlight}
@@ -698,15 +755,15 @@ export function CommandCenterClient() {
           onSelectTab={setActiveTab}
           hitlQueue={hitlQueue}
           hitlBusyScheduleId={hitlBusyScheduleId}
-          globalActionBusy={isRunningCycle || isRunningEac || hitlBusyScheduleId !== null}
+          globalActionBusy={globalActionBusy}
           onApproveHitl={handleApproveHitl}
           onRejectHitl={handleRejectHitl}
           auditData={auditData}
           auditLoading={auditLoading}
-          onRefreshAudit={() => void fetchAudit()}
+          onRefreshAudit={handleRefreshAudit}
           ensDirectory={ensDirectory}
           ensLoading={ensLoading}
-          onRefreshEnsFresh={() => void fetchEns(true)}
+          onRefreshEnsFresh={handleRefreshEnsFresh}
           eacProof={eacProof}
           isRunningEac={isRunningEac}
           onRunEacRevert={handleRunEacRevert}
@@ -715,21 +772,24 @@ export function CommandCenterClient() {
 
       <MarketFeedsDrawer
         open={feedsDrawerOpen}
-        onClose={() => setFeedsDrawerOpen(false)}
-        snapshot={latestCycle?.snapshot ?? snapshot}
+        onClose={handleCloseMarketFeeds}
+        snapshot={activeSnapshot}
         telemetry={telemetry}
         loading={perceptionLoading}
-        onRefreshPerception={() => void fetchPerception()}
+        onRefreshPerception={handleRefreshPerception}
       />
 
-      <HowItWorksDrawer
-        open={guideDrawerOpen}
-        onClose={() => setGuideDrawerOpen(false)}
-      />
+      {tourOpen ? (
+        <SpotlightTour
+          open={tourOpen}
+          onClose={handleCloseTour}
+          onLaunchLiveCycle={handleLaunchLiveCycle}
+        />
+      ) : null}
 
       <ProvenanceInspectorModal
         inspection={provenanceInspection}
-        onClose={() => setProvenanceInspection(null)}
+        onClose={handleCloseProvenance}
       />
 
       <div

@@ -1,5 +1,6 @@
 'use client';
 
+import { memo, useMemo } from 'react';
 import type {
   CycleExecutionResultView,
   EnsSwarmDirectory,
@@ -7,6 +8,7 @@ import type {
   MarketSnapshot,
   PerceptionTelemetry,
   ProvenanceClaim,
+  ProvenanceInspectionResult,
   StrategistProposal,
   StrategistRole,
 } from '@/lib/dashboard-types';
@@ -18,7 +20,10 @@ import {
   inspectClaimProvenance,
   truncateHash,
 } from '@/lib/dashboard-helpers';
-import { METRIC_TOOLTIPS } from '@/lib/guide-content';
+import {
+  buildPlainEnglishVerdict,
+  METRIC_TOOLTIPS,
+} from '@/lib/guide-content';
 
 function InfoTip({
   label,
@@ -70,7 +75,7 @@ function clampPct(value: number, min = 4, max = 100): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function DecisionDeck({
+export const DecisionDeck = memo(function DecisionDeck({
   cycle,
   snapshot,
   telemetry,
@@ -123,12 +128,49 @@ export function DecisionDeck({
       ? clampPct((divergencePct / 8.0) * 100, 14, 100)
       : 14;
 
-  const proposalsByRole = new Map<StrategistRole, StrategistProposal>();
-  if (cycle) {
-    for (const p of cycle.proposals) {
-      proposalsByRole.set(p.agentRole, p);
+  const proposalsByRole = useMemo(() => {
+    const map = new Map<StrategistRole, StrategistProposal>();
+    if (cycle) {
+      for (const p of cycle.proposals) {
+        map.set(p.agentRole, p);
+      }
     }
-  }
+    return map;
+  }, [cycle]);
+
+  const ensByRole = useMemo(() => {
+    const map = new Map<string, EnsSwarmDirectory['agents'][number]>();
+    if (ensDirectory) {
+      for (const a of ensDirectory.agents) {
+        map.set(a.role, a);
+      }
+    }
+    return map;
+  }, [ensDirectory]);
+
+  const plainEnglishVerdict = useMemo(
+    () => (cycle ? buildPlainEnglishVerdict(cycle) : null),
+    [cycle]
+  );
+
+  const claimsWithProofByRole = useMemo(() => {
+    const map = new Map<
+      StrategistRole,
+      Array<{ claim: ProvenanceClaim; check: ProvenanceInspectionResult; compactLabel: string }>
+    >();
+    if (!cycle || !activeSnapshot) return map;
+    for (const p of cycle.proposals) {
+      map.set(
+        p.agentRole,
+        p.claims.slice(0, 3).map((claim) => ({
+          claim,
+          check: inspectClaimProvenance(claim, activeSnapshot),
+          compactLabel: claim.sourceTag.replace(/@\d+\]$/, ']'),
+        }))
+      );
+    }
+    return map;
+  }, [cycle, activeSnapshot]);
 
   const totalClaims = cycle
     ? cycle.proposals.reduce((acc, p) => acc + p.claims.length, 0)
@@ -137,7 +179,7 @@ export function DecisionDeck({
   const verifiedClaimsCount = Math.max(0, totalClaims - failedClaimsCount);
 
   return (
-    <div className="decision-deck" aria-label="Verdict Swarm 4-Stage Decision Deck">
+    <div id="tour-deck" className="decision-deck" aria-label="Verdict Swarm 4-Stage Decision Deck">
       {/* Top Hero Verdict Banner */}
       <div className="verdict-banner">
         <div className="verdict-left">
@@ -163,6 +205,9 @@ export function DecisionDeck({
               <InfoTip label="S* deterministic position size" text={METRIC_TOOLTIPS.sStar} align="left" />
             </div>
           </div>
+          {plainEnglishVerdict ? (
+            <p className="verdict-plain-summary">{plainEnglishVerdict}</p>
+          ) : null}
         </div>
 
         <div className="verdict-right">
@@ -254,7 +299,8 @@ export function DecisionDeck({
       <div className="desk-grid">
         {DESK_ROLES.map((role) => {
           const proposal = proposalsByRole.get(role) ?? null;
-          const ensEntry = ensDirectory?.agents.find((a) => a.role === role) ?? null;
+          const ensEntry = ensByRole.get(role) ?? null;
+          const claimItems = claimsWithProofByRole.get(role) ?? null;
           const agentId =
             proposal?.erc8004AgentId ??
             liveReputation?.agentIds[role] ??
@@ -363,26 +409,22 @@ export function DecisionDeck({
               </div>
 
               <div className="desk-sources">
-                {proposal && activeSnapshot ? (
-                  proposal.claims.slice(0, 3).map((claim, idx) => {
-                    const check = inspectClaimProvenance(claim, activeSnapshot);
-                    const compactLabel = claim.sourceTag.replace(/@\d+\]$/, ']');
-                    return (
-                      <button
-                        key={`${role}-claim-${idx}`}
-                        type="button"
-                        className={`src-chip ${check.verified ? 'verified' : 'failed'}`}
-                        onClick={() => onInspectClaim(claim, role)}
-                        title={`Inspect raw MarketSnapshot proof for ${claim.sourceTag}`}
-                      >
-                        <span
-                          className={`dot ${check.verified ? 'dot-jade' : 'dot-vermilion'}`}
-                        />
-                        <span>{compactLabel}</span>
-                        <span className="src-chip-arrow" aria-hidden="true">↗</span>
-                      </button>
-                    );
-                  })
+                {claimItems && claimItems.length > 0 ? (
+                  claimItems.map(({ claim, check, compactLabel }, idx) => (
+                    <button
+                      key={`${role}-claim-${idx}`}
+                      type="button"
+                      className={`src-chip ${check.verified ? 'verified' : 'failed'}`}
+                      onClick={() => onInspectClaim(claim, role)}
+                      title={`Inspect raw MarketSnapshot proof for ${claim.sourceTag}`}
+                    >
+                      <span
+                        className={`dot ${check.verified ? 'dot-jade' : 'dot-vermilion'}`}
+                      />
+                      <span>{compactLabel}</span>
+                      <span className="src-chip-arrow" aria-hidden="true">↗</span>
+                    </button>
+                  ))
                 ) : (
                   <span className="src-chip" style={{ cursor: 'default' }}>
                     Awaiting [src:...] provenance claims
@@ -656,4 +698,4 @@ export function DecisionDeck({
       </div>
     </div>
   );
-}
+});

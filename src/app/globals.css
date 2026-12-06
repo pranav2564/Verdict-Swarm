@@ -1554,6 +1554,8 @@
   padding: 11px 4px;
   border-bottom: 1px solid var(--rule);
   font-size: 11.5px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 42px;
 }
 
 .ledger-row:last-child {
@@ -1988,89 +1990,139 @@
   transform: translateY(0);
 }
 
-/* How It Works Slide-Over Guide Drawer */
-.guide-drawer {
-  width: 440px;
+/* Plain-English 1-Line Verdict Translator (post-run only) */
+.verdict-plain-summary {
+  margin: 2px 0 0;
+  font-size: 11.8px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+  max-width: 660px;
 }
 
-.guide-step-list {
+/* 4-Step Interactive Cockpit Spotlight Tour */
+.spotlight-root {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
+.spotlight-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  transition: clip-path 180ms ease;
+}
+
+.spotlight-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  border: 1.5px solid var(--brass);
+  border-radius: 2px;
+  box-shadow: 0 0 20px rgba(212, 162, 76, 0.25);
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 180ms ease, width 180ms ease, height 180ms ease;
+  z-index: 71;
+}
+
+.spotlight-card {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  background: var(--bg-panel);
+  border: 1px solid var(--rule-hover);
+  border-top: 2px solid var(--brass);
+  padding: 15px 16px;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--rule);
-}
-
-.guide-step-row {
-  display: grid;
-  grid-template-columns: 26px 1fr;
   gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--rule);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.85);
+  will-change: transform;
+  transition: transform 180ms ease;
+  z-index: 72;
 }
 
-.guide-step-num {
+.spotlight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.spotlight-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 600;
+  letter-spacing: 0.45px;
   color: var(--brass);
 }
 
-.guide-step-title {
-  font-size: 12px;
+.spotlight-skip {
+  background: none;
+  border: none;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.spotlight-skip:hover {
+  color: var(--ink-primary);
+}
+
+.spotlight-title {
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--ink-primary);
 }
 
-.guide-step-meta {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 400;
-  color: var(--ink-faint);
-}
-
-.guide-step-desc {
-  font-size: 11px;
+.spotlight-body {
+  font-size: 12px;
   color: var(--ink-secondary);
-  margin-top: 2px;
-  line-height: 1.38;
+  line-height: 1.5;
 }
 
-.guide-list {
+.spotlight-foot {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.guide-item-copy {
-  font-size: 11px;
-  color: var(--ink-secondary);
-  line-height: 1.38;
-}
-
-.guide-glossary {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--rule);
 }
 
-.guide-glossary-row {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.spotlight-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
-.guide-glossary-term {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--ink-primary);
+.spotlight-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rule);
 }
 
-.guide-glossary-def {
-  font-size: 11px;
-  color: var(--ink-secondary);
-  line-height: 1.4;
+.spotlight-dot.done {
+  background: var(--jade);
+}
+
+.spotlight-dot.active {
+  background: var(--brass);
+}
+
+.spotlight-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ── RESPONSIVE ────────────────────────────────────────────────────── */

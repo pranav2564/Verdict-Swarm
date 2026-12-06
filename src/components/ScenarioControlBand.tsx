@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { parseCustomChaosInput } from '@/lib/dashboard-helpers';
 import type {
   ChaosMode,
@@ -28,14 +28,15 @@ interface ScenarioControlBandProps {
     PipelineStageState,
     PipelineStageState,
   ];
-  elapsedSec: number;
+  runStartedAtMs: number | null;
+  lastDurationSec: number;
   stageDetail: string | null;
   autoRunEnabled: boolean;
   autoRunCountdownSec: number;
   missionProgress: MissionProgressSummary;
   nextActionCue: NextActionCue;
   onJumpToTab: (tab: WorkspaceTab) => void;
-  onOpenGuide: () => void;
+  onStartTour: () => void;
   onToggleAutoRun: () => void;
   onRunScenario: (
     scenario: Exclude<ScenarioKey, 'EAC'>,
@@ -46,6 +47,43 @@ interface ScenarioControlBandProps {
     }
   ) => void;
   onRunEacRevert: () => void;
+}
+
+/**
+ * Isolated leaf clock so 200ms timer ticks never re-render ScenarioControlBand
+ * or the surrounding Command Center tree during live SSE runs.
+ */
+function LiveElapsedClock({
+  startedAtMs,
+  suffix = 's',
+  className,
+}: {
+  startedAtMs: number | null;
+  suffix?: string;
+  className?: string;
+}) {
+  const [elapsedSec, setElapsedSec] = useState(() =>
+    startedAtMs !== null ? Math.max(0, (Date.now() - startedAtMs) / 1000) : 0
+  );
+
+  useEffect(() => {
+    if (startedAtMs === null) {
+      setElapsedSec(0);
+      return;
+    }
+    setElapsedSec(Math.max(0, (Date.now() - startedAtMs) / 1000));
+    const timer = setInterval(() => {
+      setElapsedSec((Date.now() - startedAtMs) / 1000);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [startedAtMs]);
+
+  return (
+    <span className={className}>
+      {elapsedSec.toFixed(1)}
+      {suffix}
+    </span>
+  );
 }
 
 const PIPELINE_STEPS = [
@@ -112,20 +150,21 @@ function StepIcon({ index }: { index: number }) {
   }
 }
 
-export function ScenarioControlBand({
+export const ScenarioControlBand = memo(function ScenarioControlBand({
   activeScenario,
   isRunningCycle,
   isRunningEac,
   isBusyHitl,
   stageStates,
-  elapsedSec,
+  runStartedAtMs,
+  lastDurationSec,
   stageDetail,
   autoRunEnabled,
   autoRunCountdownSec,
   missionProgress,
   nextActionCue,
   onJumpToTab,
-  onOpenGuide,
+  onStartTour,
   onToggleAutoRun,
   onRunScenario,
   onRunEacRevert,
@@ -157,7 +196,11 @@ export function ScenarioControlBand({
   };
 
   return (
-    <section className="control-band" aria-label="Scenario Controls and Pipeline Stepper">
+    <section
+      id="tour-controls"
+      className="control-band"
+      aria-label="Scenario Controls and Pipeline Stepper"
+    >
       <div className="scenario-bar">
         <div className="scenario-group">
           <span className="scenario-label">Scenario</span>
@@ -337,7 +380,9 @@ export function ScenarioControlBand({
               <span className="step-num">{step.num}</span>
               <StepIcon index={idx} />
               <span className="step-label">{step.label}</span>
-              {showTimer ? <span className="step-timer">{elapsedSec.toFixed(1)}s</span> : null}
+              {showTimer ? (
+                <LiveElapsedClock startedAtMs={runStartedAtMs} className="step-timer" />
+              ) : null}
             </div>
           );
         })}
@@ -348,7 +393,7 @@ export function ScenarioControlBand({
           <span>
             <strong>LIVE SSE STREAM</strong> · {stageDetail}
           </span>
-          <span>{elapsedSec.toFixed(1)}s elapsed</span>
+          <LiveElapsedClock startedAtMs={runStartedAtMs} suffix="s elapsed" />
         </div>
       ) : activeBrief ? (
         <div className="sse-telemetry-bar hint-bar" aria-live="polite">
@@ -367,8 +412,8 @@ export function ScenarioControlBand({
             {nextActionCue.message}
           </span>
           <div className="hint-right">
-            {stageDetail && elapsedSec > 0 ? (
-              <span className="hint-elapsed">{elapsedSec.toFixed(1)}s</span>
+            {stageDetail && lastDurationSec > 0 ? (
+              <span className="hint-elapsed">{lastDurationSec.toFixed(1)}s</span>
             ) : null}
             {nextActionCue.ctaLabel && nextActionCue.targetTab ? (
               <button
@@ -382,13 +427,13 @@ export function ScenarioControlBand({
             <button
               type="button"
               className="hint-guide-link"
-              onClick={onOpenGuide}
+              onClick={onStartTour}
             >
-              {missionProgress.completedCount}/{missionProgress.totalCount} · Guide
+              {missionProgress.completedCount}/{missionProgress.totalCount} · Tour
             </button>
           </div>
         </div>
       )}
     </section>
   );
-}
+});
